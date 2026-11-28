@@ -1,2 +1,4 @@
+# WinGet's Amazon.Kindle installer URL returns 403.
 [tools.kindle]
-winget = "Amazon.Kindle"
+winget = "9P8JQ0JJSTLL"
+source = "msstore"
