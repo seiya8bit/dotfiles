@@ -20,7 +20,7 @@ Windows 11 x64 dotfiles. Agents: start at [CLAUDE.md](CLAUDE.md).
 
    A person must accept any UAC prompts while installers run.
 
-4. Restart terminals and agent apps. `chezmoi verify --exclude scripts` must exit 0 and `mise ls --missing` must print nothing.
+4. Restart terminals and agent apps. `chezmoi verify` must exit 0 and `mise ls --missing` must print nothing.
 5. **Person:**
    - In Windows Terminal, make PowerShell 7 the default profile and select `JetBrainsMono NFM`.
    - Install the XPPenTablet driver from XP-Pen's site.
