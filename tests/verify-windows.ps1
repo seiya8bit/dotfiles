@@ -179,14 +179,16 @@ function mise {
     }
 
     # The Documents guard runs only when applying to the real home; another home stands in for a redirected Documents.
-    $guard = Join-Path $temporary.FullName 'check-documents.ps1'
-    & $chezmoi @options execute-template --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"}}' `
-        --file (Join-Path $source '.chezmoiscripts/run_before_check-documents.ps1.tmpl') > $guard
-    & pwsh -NoProfile -File $guard
-    Assert ($LASTEXITCODE -eq 0) 'Documents guard rejected an unredirected Documents folder.'
-    [IO.File]::WriteAllText($guard, [IO.File]::ReadAllText($guard).Replace('$HOME', "'$destination'"))
-    $null = & pwsh -NoProfile -File $guard 2>&1
-    Assert ($LASTEXITCODE -ne 0) 'Documents guard accepted a redirected Documents folder.'
+    $profileTemplate = Join-Path $source 'Documents/PowerShell/profile.ps1.tmpl'
+    foreach ($home_ in $HOME, $destination) {
+        $override = @{ chezmoi = @{ destDir = $home_; homeDir = $home_ } } | ConvertTo-Json -Compress
+        $output = (& $chezmoi @options execute-template --override-data $override --file $profileTemplate 2>&1) -join "`n"
+        if ($home_ -eq $HOME) {
+            Assert ($LASTEXITCODE -eq 0) "Documents guard rejected an unredirected Documents folder: $output"
+        } else {
+            Assert ($LASTEXITCODE -ne 0 -and $output.Contains('Documents is redirected to')) 'Documents guard accepted a redirected Documents folder.'
+        }
+    }
 
     # Agents act on the docs literally, so their links and settings must match the repository.
     foreach ($document in (Get-ChildItem -LiteralPath $repository, (Join-Path $repository 'docs') -Filter *.md).FullName) {
