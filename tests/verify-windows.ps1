@@ -178,6 +178,30 @@ function mise {
         Write-Output 'Skipped running the environment script outside CI.'
     }
 
+    # The settings script changes the real machine, so only a disposable CI runner runs it.
+    $settingsScript = Join-Path $temporary.FullName 'settings.ps1'
+    & $chezmoi @options execute-template --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"}}' `
+        --file (Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl') > $settingsScript
+    $errors = $null
+    $null = [Management.Automation.Language.Parser]::ParseFile($settingsScript, [ref]$null, [ref]$errors)
+    Assert ($errors.Count -eq 0) "Settings script does not parse: $errors"
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        foreach ($run in 1, 2) {
+            & pwsh -NoProfile -File $settingsScript
+            Assert ($LASTEXITCODE -eq 0) 'Settings script failed.'
+        }
+        foreach ($timeout in 'SUB_SLEEP STANDBYIDLE', 'SUB_VIDEO VIDEOIDLE') {
+            $query = (& powercfg.exe /query SCHEME_CURRENT @($timeout -split ' ')) -join "`n"
+            Assert (([regex]::Matches($query, ': 0x00000e10')).Count -eq 2) "$timeout is not an hour: $query"
+        }
+        $theme = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+        $ime = Get-ItemProperty 'HKCU:\Software\Microsoft\IME\15.0\IMEJP\MSIME'
+        Assert ($theme.AppsUseLightTheme -eq 0 -and $theme.SystemUsesLightTheme -eq 0) 'Dark mode was not set.'
+        Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
+    } else {
+        Write-Output 'Skipped running the settings script outside CI.'
+    }
+
     # The Documents guard runs only when applying to the real home; another home stands in for a redirected Documents.
     $profileTemplate = Join-Path $source 'Documents/PowerShell/profile.ps1.tmpl'
     foreach ($home_ in $HOME, $destination) {
@@ -209,7 +233,7 @@ function mise {
 
     & $chezmoi @options verify
     Assert ($LASTEXITCODE -eq 0) 'Target verification failed.'
-    Write-Output 'Windows: identity, tool files, installs, reruns, mise, Claude Code settings, profile, environment, Documents guard and docs passed.'
+    Write-Output 'Windows: identity, tool files, installs, reruns, mise, Claude Code settings, profile, environment, settings, Documents guard and docs passed.'
 } finally {
     $temporary.Delete($true)
 }

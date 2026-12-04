@@ -1,0 +1,27 @@
+{{ if eq .chezmoi.destDir .chezmoi.homeDir -}}
+$ErrorActionPreference = 'Stop'
+
+# Sleep and turn off the display after an hour, on AC and battery.
+foreach ($setting in 'standby-timeout-ac', 'standby-timeout-dc', 'monitor-timeout-ac', 'monitor-timeout-dc') {
+    powercfg.exe /change $setting 60
+    if ($LASTEXITCODE -ne 0) {
+        throw "powercfg failed to set $setting (exit $LASTEXITCODE)."
+    }
+}
+
+$values = @{
+    'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' = @{ AppsUseLightTheme = 0; SystemUsesLightTheme = 0 }
+    # Ctrl+Space turns the IME on and off.
+    'Software\Microsoft\IME\15.0\IMEJP\MSIME' = @{ IsKeyAssignmentEnabled = 1; KeyAssignmentCtrlSpace = 2 }
+}
+foreach ($path in $values.Keys) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($path)
+    try {
+        foreach ($value in $values[$path].GetEnumerator()) {
+            $key.SetValue($value.Key, $value.Value, 'DWord')
+        }
+    } finally {
+        $key.Dispose()
+    }
+}
+{{ end -}}
