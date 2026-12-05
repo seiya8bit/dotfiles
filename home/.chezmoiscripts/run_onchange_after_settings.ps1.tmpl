@@ -25,6 +25,16 @@ foreach ($path in $values.Keys) {
     }
 }
 
+# The switch in Settings > Apps > Startup for each tool's HKCU Run entry: 2 runs it at sign-in, 3 skips it.
+$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run')
+try {
+{{- range $tool := .tools }}{{ with (index $tool "startup_entry") }}
+    $key.SetValue('{{ . | replace "'" "''" }}', [byte[]](@({{ if eq (index $tool "startup") "on" }}2{{ else }}3{{ end }}) + @(0) * 11), 'Binary')
+{{- end }}{{ end }}
+} finally {
+    $key.Dispose()
+}
+
 # PowerToys starts at sign-in through its own task, which it replaces with its own copy at launch.
 $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe", "$env:ProgramFiles\PowerToys\PowerToys.exe" |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1

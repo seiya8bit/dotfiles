@@ -48,6 +48,8 @@ A tool needs `winget` or `mise`.
 | `mise_name` | mise tool name when it differs from the file name |
 | `human` | PowerShell run only in human shells, in file name order |
 | `upgrade` | Command `update` runs after upgrading WinGet packages |
+| `startup` | `on` or `off`: the tool's switch in Settings > Apps > Startup |
+| `startup_entry` | Name of the tool's value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
 ## Failures
 

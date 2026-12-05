@@ -1,2 +1,4 @@
 [tools.notion]
 winget = "Notion.Notion"
+startup = "off"
+startup_entry = "electron.app.Notion"
