@@ -1,2 +1,4 @@
 [tools.epic-games]
 winget = "EpicGames.EpicGamesLauncher"
+startup = "off"
+startup_entry = "EpicGamesLauncher"

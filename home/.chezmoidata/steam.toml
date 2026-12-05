@@ -1,2 +1,4 @@
 [tools.steam]
 winget = "Valve.Steam"
+startup = "off"
+startup_entry = "Steam"

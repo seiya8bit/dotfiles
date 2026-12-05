@@ -1,2 +1,5 @@
 [tools.bitwarden]
 winget = "Bitwarden.Bitwarden"
+# The SSH agent runs only while Bitwarden does.
+startup = "on"
+startup_entry = "electron.app.Bitwarden"

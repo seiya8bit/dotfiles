@@ -44,7 +44,7 @@ try {
         ConvertFrom-Json -AsHashtable
     Assert ($LASTEXITCODE -eq 0 -and $files.Count -eq $names.Count -and $files.Count -gt 0) 'Tool files could not be read.'
     $tools = @{}
-    $settingNames = 'winget', 'source', 'version', 'override', 'mise', 'mise_name', 'human', 'upgrade'
+    $settingNames = 'winget', 'source', 'version', 'override', 'mise', 'mise_name', 'human', 'upgrade', 'startup', 'startup_entry'
     foreach ($file in $files.GetEnumerator()) {
         $tool = $file.Key -replace '\.toml$'
         Assert ($file.Key -ceq "$tool.toml" -and $tool -cmatch '^[a-z0-9]+(-[a-z0-9]+)*$') "$($file.Key) is not a lowercase .toml name."
@@ -57,6 +57,7 @@ try {
         Assert (!$settings.Contains('source') -or $settings.source -in 'winget', 'msstore') "$($file.Key) has an unknown source."
         Assert (!$settings.Contains('mise_name') -or $settings.Contains('mise')) "$($file.Key) names a mise tool without a version."
         Assert (!($settings.Contains('version') -or $settings.Contains('override') -or $settings.Contains('source')) -or $settings.Contains('winget')) "$($file.Key) sets WinGet options without a package."
+        Assert ($settings.Contains('startup') -eq $settings.Contains('startup_entry') -and (!$settings.Contains('startup') -or $settings.startup -cin 'on', 'off')) "$($file.Key) needs startup set to on or off together with startup_entry."
         $tools[$tool] = $settings
     }
 
@@ -206,6 +207,11 @@ function mise {
         $ime = Get-ItemProperty 'HKCU:\Software\Microsoft\IME\15.0\IMEJP\MSIME'
         Assert ($theme.AppsUseLightTheme -eq 0 -and $theme.SystemUsesLightTheme -eq 0) 'Dark mode was not set.'
         Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
+        $approved = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup') }) {
+            $expected = @(if ($settings.startup -eq 'on') { 2 } else { 3 }) + @(0) * 11
+            Assert (($approved.($settings.startup_entry) -join ',') -eq ($expected -join ',')) "Startup of $($settings.startup_entry) is not $($settings.startup)."
+        }
         $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME"
         Assert ($task.Actions.Execute -eq $powerToys -and $task.Triggers.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') 'PowerToys does not start at sign-in.'
         Assert ([IO.File]::ReadAllText($powerToysSettings) -ceq '{"startup":true,"theme":"dark"}') 'PowerToys startup setting was not turned on alone.'
