@@ -1,4 +1,4 @@
 [tools.slack]
 winget = "SlackTechnologies.Slack"
-startup = "off"
+startup = "on"
 startup_entry = "com.squirrel.slack.slack"
