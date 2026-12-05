@@ -43,6 +43,15 @@ try {
         "{{ `$_ := set `$files `"$_`" (include `".chezmoidata/$_`" | fromToml) }}" }) -join '') + '{{ $files | toJson }}') |
         ConvertFrom-Json -AsHashtable
     Assert ($LASTEXITCODE -eq 0 -and $files.Count -eq $names.Count -and $files.Count -gt 0) 'Tool files could not be read.'
+    # windows.toml holds the Windows settings, each of a fixed type; every other file is a tool file.
+    $windowsTypes = [ordered]@{ sleep_minutes = [long]; display_off_minutes = [long]; dark_mode = [bool]; ctrl_space_ime = [bool] }
+    Assert ($files.Contains('windows.toml') -and ($files['windows.toml'].Keys -join ',') -ceq 'windows') 'windows.toml must define only windows.'
+    $windows = $files['windows.toml'].windows
+    $files.Remove('windows.toml')
+    Assert ((@($windows.Keys | Sort-Object) -join ',') -ceq (@($windowsTypes.Keys | Sort-Object) -join ',')) "windows.toml must set exactly: $($windowsTypes.Keys -join ', ')."
+    foreach ($type in $windowsTypes.GetEnumerator()) {
+        Assert ($windows[$type.Key] -is $type.Value -and ($type.Value -ne [long] -or $windows[$type.Key] -ge 0)) "windows.toml has a malformed $($type.Key)."
+    }
     $tools = @{}
     $settingNames = 'winget', 'source', 'version', 'override', 'mise', 'mise_name', 'human', 'upgrade', 'startup', 'startup_entry'
     foreach ($file in $files.GetEnumerator()) {
@@ -186,6 +195,11 @@ function mise {
     $errors = $null
     $null = [Management.Automation.Language.Parser]::ParseFile($settingsScript, [ref]$null, [ref]$errors)
     Assert ($errors.Count -eq 0) "Settings script does not parse: $errors"
+    # The other value of each switch: light theme, and the IME's Ctrl+Space left alone.
+    $flipped = (& $chezmoi @options execute-template --file (Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl') `
+        --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false}}') -join "`n"
+    Assert ($LASTEXITCODE -eq 0 -and $flipped.Contains('$light = 1') -and $flipped.Contains("'standby-timeout' = 0") -and
+        !$flipped.Contains('KeyAssignmentCtrlSpace')) "The settings script ignores windows.toml: $flipped"
     if ($env:GITHUB_ACTIONS -eq 'true') {
         # Stand-ins for an installed PowerToys that has startup turned off.
         $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe"
@@ -199,14 +213,16 @@ function mise {
             & pwsh -NoProfile -File $settingsScript
             Assert ($LASTEXITCODE -eq 0) 'Settings script failed.'
         }
-        foreach ($timeout in 'SUB_SLEEP STANDBYIDLE', 'SUB_VIDEO VIDEOIDLE') {
-            $query = (& powercfg.exe /query SCHEME_CURRENT @($timeout -split ' ')) -join "`n"
-            Assert (([regex]::Matches($query, ': 0x00000e10')).Count -eq 2) "$timeout is not an hour: $query"
+        foreach ($timeout in @{ 'SUB_SLEEP STANDBYIDLE' = $windows.sleep_minutes; 'SUB_VIDEO VIDEOIDLE' = $windows.display_off_minutes }.GetEnumerator()) {
+            $query = (& powercfg.exe /query SCHEME_CURRENT @($timeout.Key -split ' ')) -join "`n"
+            Assert (([regex]::Matches($query, ": 0x$('{0:x8}' -f ($timeout.Value * 60))")).Count -eq 2) "$($timeout.Key) is not $($timeout.Value) minutes: $query"
         }
         $theme = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-        $ime = Get-ItemProperty 'HKCU:\Software\Microsoft\IME\15.0\IMEJP\MSIME'
-        Assert ($theme.AppsUseLightTheme -eq 0 -and $theme.SystemUsesLightTheme -eq 0) 'Dark mode was not set.'
-        Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
+        Assert ($theme.AppsUseLightTheme -eq [int]!$windows.dark_mode -and $theme.SystemUsesLightTheme -eq [int]!$windows.dark_mode) 'The theme was not set.'
+        if ($windows.ctrl_space_ime) {
+            $ime = Get-ItemProperty 'HKCU:\Software\Microsoft\IME\15.0\IMEJP\MSIME'
+            Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
+        }
         $approved = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
         foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup') }) {
             $expected = @(if ($settings.startup -eq 'on') { 2 } else { 3 }) + @(0) * 11
@@ -244,9 +260,11 @@ function mise {
         }
     }
     $readme = [IO.File]::ReadAllText((Join-Path $repository 'README.md'))
-    $documented = [regex]::Matches([regex]::Match($readme, '(?ms)^## Tool settings$.*?^## ').Value, '(?m)^\| `([a-z_]+)` \|') |
-        ForEach-Object { $_.Groups[1].Value }
-    Assert (($documented -join ',') -ceq ($settingNames -join ',')) "README's tool settings differ from the test: $($documented -join ',')."
+    foreach ($section in @{ 'Tool settings' = $settingNames; 'Windows settings' = $windowsTypes.Keys }.GetEnumerator()) {
+        $documented = [regex]::Matches([regex]::Match($readme, "(?ms)^## $($section.Key)$.*?^## ").Value, '(?m)^\| `([a-z_]+)` \|') |
+            ForEach-Object { $_.Groups[1].Value }
+        Assert (($documented -join ',') -ceq (@($section.Value) -join ',')) "README's $($section.Key.ToLower()) differ from the test: $($documented -join ',')."
+    }
 
     & $chezmoi @options verify
     Assert ($LASTEXITCODE -eq 0) 'Target verification failed.'

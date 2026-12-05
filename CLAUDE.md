@@ -5,6 +5,7 @@ Windows 11 x64 dotfiles, applied with chezmoi.
 - [README](README.md): setup, tasks, settings, failures, verification.
 - [Decisions](docs/decisions.md): read the matching entry before changing what it covers.
 - `home/.chezmoidata/<tool>.toml`: one file per tool; the install script, profile and mise configuration are generated from them.
+- `home/.chezmoidata/windows.toml`: Windows settings, written by the settings script.
 
 ## Policy
 
