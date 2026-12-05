@@ -51,6 +51,17 @@ A tool needs `winget` or `mise`.
 | `startup` | `on` or `off`: the tool's switch in Settings > Apps > Startup |
 | `startup_entry` | Name of the tool's value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
+## Windows settings
+
+Set in [windows.toml](home/.chezmoidata/windows.toml):
+
+| Setting | Effect |
+|---|---|
+| `sleep_minutes` | Idle minutes before sleep, on AC and battery; `0` never |
+| `display_off_minutes` | Idle minutes before the display turns off, on AC and battery; `0` never |
+| `dark_mode` | `true` dark, `false` light, for Windows and apps |
+| `ctrl_space_ime` | `true` makes Ctrl+Space turn the Japanese IME on and off; `false` leaves the IME's setting as it is |
+
 ## Failures
 
 | Symptom | Action |

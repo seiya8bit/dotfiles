@@ -1,0 +1,5 @@
+[windows]
+sleep_minutes = 60
+display_off_minutes = 60
+dark_mode = true
+ctrl_space_ime = true
