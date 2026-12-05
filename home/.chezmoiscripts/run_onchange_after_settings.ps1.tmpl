@@ -24,4 +24,22 @@ foreach ($path in $values.Keys) {
         $key.Dispose()
     }
 }
+
+# PowerToys starts at sign-in through its own task, which it replaces with its own copy at launch.
+$powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe", "$env:ProgramFiles\PowerToys\PowerToys.exe" |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (!$powerToys) {
+    throw 'PowerToys.exe was not found.'
+}
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$null = Register-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME" -Force `
+    -Action (New-ScheduledTaskAction -Execute $powerToys) -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) `
+    -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive) `
+    -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+# At launch PowerToys deletes the task if its settings say startup is off; replace only that value.
+$powerToysSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
+if (Test-Path -LiteralPath $powerToysSettings) {
+    $json = [IO.File]::ReadAllText($powerToysSettings)
+    [IO.File]::WriteAllText($powerToysSettings, ($json -replace '"startup"\s*:\s*false', '"startup":true'))
+}
 {{ end -}}

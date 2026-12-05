@@ -186,6 +186,14 @@ function mise {
     $null = [Management.Automation.Language.Parser]::ParseFile($settingsScript, [ref]$null, [ref]$errors)
     Assert ($errors.Count -eq 0) "Settings script does not parse: $errors"
     if ($env:GITHUB_ACTIONS -eq 'true') {
+        # Stand-ins for an installed PowerToys that has startup turned off.
+        $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe"
+        $powerToysSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
+        foreach ($file in $powerToys, $powerToysSettings) {
+            $null = New-Item -ItemType Directory -Force (Split-Path $file)
+        }
+        [IO.File]::WriteAllText($powerToys, '')
+        [IO.File]::WriteAllText($powerToysSettings, '{"startup":false,"theme":"dark"}')
         foreach ($run in 1, 2) {
             & pwsh -NoProfile -File $settingsScript
             Assert ($LASTEXITCODE -eq 0) 'Settings script failed.'
@@ -198,6 +206,9 @@ function mise {
         $ime = Get-ItemProperty 'HKCU:\Software\Microsoft\IME\15.0\IMEJP\MSIME'
         Assert ($theme.AppsUseLightTheme -eq 0 -and $theme.SystemUsesLightTheme -eq 0) 'Dark mode was not set.'
         Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
+        $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME"
+        Assert ($task.Actions.Execute -eq $powerToys -and $task.Triggers.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') 'PowerToys does not start at sign-in.'
+        Assert ([IO.File]::ReadAllText($powerToysSettings) -ceq '{"startup":true,"theme":"dark"}') 'PowerToys startup setting was not turned on alone.'
     } else {
         Write-Output 'Skipped running the settings script outside CI.'
     }
