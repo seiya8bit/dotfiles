@@ -66,7 +66,8 @@ try {
         Assert (!$settings.Contains('source') -or $settings.source -in 'winget', 'msstore') "$($file.Key) has an unknown source."
         Assert (!$settings.Contains('mise_name') -or $settings.Contains('mise')) "$($file.Key) names a mise tool without a version."
         Assert (!($settings.Contains('version') -or $settings.Contains('override') -or $settings.Contains('source')) -or $settings.Contains('winget')) "$($file.Key) sets WinGet options without a package."
-        Assert ($settings.Contains('startup') -eq $settings.Contains('startup_entry') -and (!$settings.Contains('startup') -or $settings.startup -cin 'on', 'off')) "$($file.Key) needs startup set to on or off together with startup_entry."
+        Assert (!$settings.Contains('startup') -or $settings.startup -cin 'on', 'off') "$($file.Key) sets startup to neither on nor off."
+        Assert (!$settings.Contains('startup_entry') -or $settings.Contains('startup')) "$($file.Key) names a startup entry without startup."
         $tools[$tool] = $settings
     }
 
@@ -195,11 +196,16 @@ function mise {
     $errors = $null
     $null = [Management.Automation.Language.Parser]::ParseFile($settingsScript, [ref]$null, [ref]$errors)
     Assert ($errors.Count -eq 0) "Settings script does not parse: $errors"
-    # The other value of each switch: light theme, and the IME's Ctrl+Space left alone.
+    # A tool without a Run entry starts some other way, which the settings script handles by name.
+    $settingsTemplate = [IO.File]::ReadAllText((Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl'))
+    foreach ($tool in $tools.Keys | Where-Object { $tools[$_].Contains('startup') -and !$tools[$_].Contains('startup_entry') }) {
+        Assert ($settingsTemplate.Contains(".tools.$tool ")) "$tool.toml sets startup without startup_entry, and the settings script does not handle it."
+    }
+    # The other value of each switch: light theme, the IME's Ctrl+Space left alone, and PowerToys off at sign-in.
     $flipped = (& $chezmoi @options execute-template --file (Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl') `
-        --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false}}') -join "`n"
+        --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false},"tools":{"powertoys":{"startup":"off"}}}') -join "`n"
     Assert ($LASTEXITCODE -eq 0 -and $flipped.Contains('$light = 1') -and $flipped.Contains("'standby-timeout' = 0") -and
-        !$flipped.Contains('KeyAssignmentCtrlSpace')) "The settings script ignores windows.toml: $flipped"
+        !$flipped.Contains('KeyAssignmentCtrlSpace') -and $flipped.Contains('Unregister-ScheduledTask')) "The settings script ignores windows.toml or powertoys.toml: $flipped"
     if ($env:GITHUB_ACTIONS -eq 'true') {
         # Stand-ins for an installed PowerToys that has startup turned off.
         $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe"
@@ -224,13 +230,18 @@ function mise {
             Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
         }
         $approved = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-        foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup') }) {
+        foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup_entry') }) {
             $expected = @(if ($settings.startup -eq 'on') { 2 } else { 3 }) + @(0) * 11
             Assert (($approved.($settings.startup_entry) -join ',') -eq ($expected -join ',')) "Startup of $($settings.startup_entry) is not $($settings.startup)."
         }
         $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME"
         Assert ($task.Actions.Execute -eq $powerToys -and $task.Triggers.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') 'PowerToys does not start at sign-in.'
         Assert ([IO.File]::ReadAllText($powerToysSettings) -ceq '{"startup":true,"theme":"dark"}') 'PowerToys startup setting was not turned on alone.'
+        $flippedScript = Join-Path $temporary.FullName 'flipped.ps1'
+        [IO.File]::WriteAllText($flippedScript, $flipped)
+        & pwsh -NoProfile -File $flippedScript
+        Assert ($LASTEXITCODE -eq 0 -and !(Get-ScheduledTask -TaskPath '\PowerToys\' -ErrorAction SilentlyContinue) -and
+            [IO.File]::ReadAllText($powerToysSettings) -ceq '{"startup":false,"theme":"dark"}') 'PowerToys still starts at sign-in.'
     } else {
         Write-Output 'Skipped running the settings script outside CI.'
     }

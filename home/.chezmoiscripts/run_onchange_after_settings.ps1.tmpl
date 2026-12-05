@@ -44,22 +44,29 @@ try {
 } finally {
     $key.Dispose()
 }
+{{- with .tools.powertoys }}{{ with .startup }}
 
-# PowerToys starts at sign-in through its own task, which it replaces with its own copy at launch.
+# PowerToys starts from its own task, which it replaces with its own copy at launch, and deletes the task then if settings.json turns startup off.
+$task = @{ TaskPath = '\PowerToys\'; TaskName = "Autorun for $env:USERNAME" }
+{{- if eq . "on" }}
 $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe", "$env:ProgramFiles\PowerToys\PowerToys.exe" |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$powerToys) {
     throw 'PowerToys.exe was not found.'
 }
 $user = "$env:USERDOMAIN\$env:USERNAME"
-$null = Register-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME" -Force `
+$null = Register-ScheduledTask @task -Force `
     -Action (New-ScheduledTaskAction -Execute $powerToys) -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) `
     -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive) `
     -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
-# At launch PowerToys deletes the task if its settings say startup is off; replace only that value.
+{{- else }}
+Get-ScheduledTask @task -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
+{{- end }}
+# shortcut: before PowerToys first writes settings.json it defaults to on, so off waits for a later change to this script.
 $powerToysSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
 if (Test-Path -LiteralPath $powerToysSettings) {
     $json = [IO.File]::ReadAllText($powerToysSettings)
-    [IO.File]::WriteAllText($powerToysSettings, ($json -replace '"startup"\s*:\s*false', '"startup":true'))
+    [IO.File]::WriteAllText($powerToysSettings, ($json -replace '"startup"\s*:\s*(true|false)', '"startup":{{ eq . "on" }}'))
 }
+{{- end }}{{ end }}
 {{ end -}}
