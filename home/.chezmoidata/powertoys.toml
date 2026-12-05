@@ -1,2 +1,3 @@
 [tools.powertoys]
 winget = "Microsoft.PowerToys"
+startup = "on"
