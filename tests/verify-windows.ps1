@@ -1,6 +1,8 @@
 #Requires -Version 7.5
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+# Native commands write UTF-8; a Japanese console would decode it as cp932.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 $repository = Split-Path -Parent $PSScriptRoot
 $chezmoi = (Get-Command chezmoi -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
