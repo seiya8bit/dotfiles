@@ -22,7 +22,7 @@ Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
 5. **Person:**
    - In Windows Terminal, make PowerShell 7 the default profile and select `JetBrainsMono NFM`.
    - Install the XPPenTablet driver from XP-Pen's site.
-   - Enable Bitwarden's SSH agent, then run `ssh -o StrictHostKeyChecking=accept-new -T git@github.com`; GitHub answers `Hi <user>!`.
+   - Enable Bitwarden's SSH agent, then run `ssh -o StrictHostKeyChecking=accept-new -T git@github.com`.
    - Sign in: `gh auth login --web --git-protocol ssh --skip-ssh-key`, `claude`, `cf auth login`, `supabase login`, `bw login`, desktop apps.
 
 ## Tasks
