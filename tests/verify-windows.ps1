@@ -138,7 +138,7 @@ function mise {
     $entries = foreach ($tool in $names | Where-Object { $tools[$_].Contains('mise') }) {
         "`"$($tools[$tool]['mise_name'] ?? $tool)`" = `"$($tools[$tool].mise)`""
     }
-    Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n") "mise configuration is wrong: $mise"
+    Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n`n[settings]`nnpm.package_manager = `"npm`"`n") "mise configuration is wrong: $mise"
     Assert ((& git config --file (Join-Path $destination '.gitconfig') --get user.name) -ceq $name) 'Git name was not quoted correctly.'
 
     $claudeSettings = Join-Path $destination '.claude/settings.json'
