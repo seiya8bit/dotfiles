@@ -25,7 +25,7 @@ Counts come from the user's agent transcripts and PowerShell history, 2026-11-04
 ## Tools
 
 - **`python`, `pnpm`:** 1,289 and 483 runs, so global through mise.
-- **`cf`, Supabase CLI:** requested by the user. Supabase has no WinGet package and refuses global npm.
+- **`cf`, Supabase CLI, Vite+ (`vp`):** requested by the user. Supabase has no WinGet package and refuses global npm.
 - **Godot:** through mise rather than WinGet, so projects can pin versions in `mise.toml`.
 - **`eza`:** `ls` is the most used human command, at 511 of 2,317 PowerShell history lines.
 - **humanizer:** requested by the user for the English docs.
