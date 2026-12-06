@@ -2,7 +2,6 @@
 $ErrorActionPreference = 'Stop'
 
 {{ $windows := .windows -}}
-# Minutes on AC and battery; 0 never.
 $timeouts = @{
     'standby-timeout' = {{ $windows.sleep_minutes }}
     'monitor-timeout' = {{ $windows.display_off_minutes }}
@@ -20,7 +19,6 @@ $light = {{ if $windows.dark_mode }}0{{ else }}1{{ end }}
 $values = @{
     'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' = @{ AppsUseLightTheme = $light; SystemUsesLightTheme = $light }
 {{- if $windows.ctrl_space_ime }}
-    # Ctrl+Space turns the IME on and off.
     'Software\Microsoft\IME\15.0\IMEJP\MSIME' = @{ IsKeyAssignmentEnabled = 1; KeyAssignmentCtrlSpace = 2 }
 {{- end }}
 }
@@ -46,7 +44,6 @@ try {
 }
 {{- with .tools.powertoys }}{{ with .startup }}
 
-# PowerToys starts from its own task, which it replaces with its own copy at launch, and deletes the task then if settings.json turns startup off.
 $task = @{ TaskPath = '\PowerToys\'; TaskName = "Autorun for $env:USERNAME" }
 {{- if eq . "on" }}
 $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe", "$env:ProgramFiles\PowerToys\PowerToys.exe" |
