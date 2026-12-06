@@ -1,4 +1,4 @@
 # mise's own `cf` is the Cloud Foundry CLI.
 [tools.cf]
-mise = "1.0.0-rc.6"
+mise = "1.0.0-rc.7"
 mise_name = "npm:cf"
