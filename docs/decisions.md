@@ -14,8 +14,8 @@ Keep entries current; delete those that no longer constrain anything. Counts are
 - **`~/.claude/settings.json`:** the user chose to manage it, for clean installs. It is created only when absent: Claude Code writes to this file, so a managed copy would revert its changes. It holds only what shapes every session.
 - **Windows settings:** requested by the user. `run_onchange` writes them only when the script changes, so a later change in Settings stays until then. `KeyAssignmentCtrlSpace` is undocumented; its value comes from the user's PC, where Ctrl+Space was set to turn the IME on and off. PowerToys reads its startup setting from its `\PowerToys\Autorun for <user>` task, and at launch it deletes that task if `settings.json` has `"startup": false`. The script creates or deletes the task and sets only that value. Other apps start from `HKCU` Run entries, which they write back after a deletion, so `startup` sets Windows' own switch for the entry instead. An Electron app clears that switch only when it turns its own login item on.
 - **Docs:** agent instructions load every session, so they stay small.
-- **Rulesync:** generated files are committed, as in Rulesync's FAQ, because a fresh clone, CI and GitHub need them. `rulesync gitignore` would ignore them, so `.gitignore` lists only per-person files. The `claudecode` target writes `CLAUDE.md`; the `agentsmd` target would prepend an empty heading to `AGENTS.md`.
-- **Renovate:** Dependabot reads neither mise configuration nor tool files. Renovate's PRs merge themselves once CI passes. `mise.toml` pins Rulesync so that a release that changes the generated files fails only its own update PR.
+- **`AGENTS.md`:** Claude Code reads it from v2.1.277 by default, but only while no `CLAUDE.md` or `CLAUDE.local.md` exists in the working directory or above it.
+- **Renovate:** Dependabot reads neither mise configuration nor tool files. Renovate's PRs merge themselves once CI passes.
 
 ## Pinned versions
 
@@ -29,5 +29,5 @@ Keep entries current; delete those that no longer constrain anything. Counts are
 - **`cf`, Supabase CLI:** requested by the user. Supabase has no WinGet package and refuses global npm.
 - **Godot:** through mise rather than WinGet, so projects can pin versions in `mise.toml`.
 - **`eza`:** `ls` is the most used human command, at 511 of 2,317 PowerShell history lines, so it stays for people.
-- **humanizer:** requested by the user for the English docs. Its `SKILL.md` is copied into `.rulesync/skills/`, because Rulesync's `install` and `fetch` read only `skills/<name>/SKILL.md` and humanizer keeps `SKILL.md` at its repository root.
+- **humanizer:** requested by the user for the English docs.
 - **AMD drivers, XPPenTablet:** Person steps. WinGet has only AMD's cloud edition, no chipset drivers, and nothing from XP-Pen.
