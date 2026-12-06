@@ -12,13 +12,11 @@ Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
    winget install Git.Git twpayne.chezmoi Microsoft.PowerShell --exact --source winget
    ```
 
-3. In PowerShell 7, not administrator, with the user's Git identity:
+3. In PowerShell 7, not administrator, with the user's Git identity. A person accepts UAC prompts.
 
    ```powershell
    chezmoi init --apply --promptString "Git name=<name>,Git email=<email>" https://github.com/seiya8bit/dotfiles
    ```
-
-   A person must accept any UAC prompts while installers run.
 
 4. Restart terminals and agent apps. `chezmoi verify` must exit 0 and `mise ls --missing` must print nothing.
 5. **Person:**
@@ -29,10 +27,10 @@ Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
 
 ## Tasks
 
-- **Add a tool:** create `home/.chezmoidata/<tool>.toml` with `[tools.<tool>]`. Check the ID with `winget show --id <id> --exact --source winget`. For mise, check `Backend` in `mise tool <name>`: the name can be another project.
+- **Add a tool:** create `home/.chezmoidata/<tool>.toml` with `[tools.<tool>]`. Check the ID with `winget show --id <id> --exact --source winget`, or `Backend` in `mise tool <name>`, since a mise name can mean another project.
 - **Remove a tool:** delete its file. The package stays installed.
 - **Upgrade:** agents run `chezmoi update --apply=false`, read `chezmoi diff`, run `chezmoi apply`, then the rest of `update` from the [profile](home/Documents/PowerShell/profile.ps1.tmpl), adding `--disable-interactivity` to WinGet.
-- **Update humanizer:** run `curl.exe -fsSL https://raw.githubusercontent.com/blader/humanizer/main/SKILL.md -o .claude/skills/humanizer/SKILL.md`.
+- **Update humanizer:** `curl.exe -fsSL https://raw.githubusercontent.com/blader/humanizer/main/SKILL.md -o .claude/skills/humanizer/SKILL.md`.
 
 ## Tool settings
 
@@ -40,16 +38,16 @@ A tool needs `winget` or `mise`.
 
 | Setting | Effect |
 |---|---|
-| `winget` | WinGet package identifier |
+| `winget` | WinGet package ID |
 | `source` | `msstore` for Store packages (default `winget`) |
 | `version` | Installs and pins this WinGet version |
 | `override` | Installer arguments |
-| `mise` | mise version of the tool named like the file |
-| `mise_name` | mise tool name when it differs from the file name |
+| `mise` | mise version |
+| `mise_name` | mise name, if not the file name |
 | `human` | PowerShell run only in human shells, in file name order |
-| `upgrade` | Command `update` runs after upgrading WinGet packages |
-| `startup` | `on` or `off` at sign-in: the switch in Settings > Apps > Startup for `startup_entry`, or the settings script's handler for the tool when it has no Run entry |
-| `startup_entry` | Name of the tool's value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| `upgrade` | Command `update` runs after WinGet upgrades |
+| `startup` | `on` or `off` at sign-in, through the Settings > Apps > Startup switch for `startup_entry`, else a handler in the settings script |
+| `startup_entry` | The tool's value name in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
 ## Windows settings
 
@@ -57,10 +55,10 @@ Set in [windows.toml](home/.chezmoidata/windows.toml):
 
 | Setting | Effect |
 |---|---|
-| `sleep_minutes` | Idle minutes before sleep, on AC and battery; `0` never |
-| `display_off_minutes` | Idle minutes before the display turns off, on AC and battery; `0` never |
+| `sleep_minutes` | Idle minutes to sleep, on AC and battery; `0` never |
+| `display_off_minutes` | Same, for turning the display off |
 | `dark_mode` | `true` dark, `false` light, for Windows and apps |
-| `ctrl_space_ime` | `true` makes Ctrl+Space turn the Japanese IME on and off; `false` leaves the IME's setting as it is |
+| `ctrl_space_ime` | `true`: Ctrl+Space toggles the Japanese IME; `false`: left as is |
 
 ## Failures
 

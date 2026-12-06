@@ -35,7 +35,6 @@ try {
     & $chezmoi @options init --promptString ('"Git name=' + $name.Replace('"', '""') + '",Git email=test@example.invalid')
     Assert ($LASTEXITCODE -eq 0) 'chezmoi init failed.'
 
-    # Each tool file holds one tool named after the file, with known settings only.
     $data = Join-Path $source '.chezmoidata'
     Assert (!(Get-ChildItem -LiteralPath $data -Directory)) 'Tool files must not be nested.'
     $names = (Get-ChildItem -LiteralPath $data -File).Name
@@ -43,7 +42,6 @@ try {
         "{{ `$_ := set `$files `"$_`" (include `".chezmoidata/$_`" | fromToml) }}" }) -join '') + '{{ $files | toJson }}') |
         ConvertFrom-Json -AsHashtable
     Assert ($LASTEXITCODE -eq 0 -and $files.Count -eq $names.Count -and $files.Count -gt 0) 'Tool files could not be read.'
-    # windows.toml holds the Windows settings, each of a fixed type; every other file is a tool file.
     $windowsTypes = [ordered]@{ sleep_minutes = [long]; display_off_minutes = [long]; dark_mode = [bool]; ctrl_space_ime = [bool] }
     Assert ($files.Contains('windows.toml') -and ($files['windows.toml'].Keys -join ',') -ceq 'windows') 'windows.toml must define only windows.'
     $windows = $files['windows.toml'].windows
@@ -71,7 +69,7 @@ try {
         $tools[$tool] = $settings
     }
 
-    # Replace WinGet and mise in the copied hook; record each call, fail on demand and report installed packages.
+    # Mock WinGet and mise in the copied hook.
     $hook = Join-Path $source '.chezmoiscripts/run_onchange_after_install.ps1.tmpl'
     $mock = @'
 function winget.exe {
@@ -118,7 +116,6 @@ function mise {
     Assert (($expected -join "`n") -ceq ($calls -join "`n")) "Install calls changed: $($calls -join "`n")"
     & $chezmoi @options apply
     Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllLines($log).Count -eq $calls.Count) 'Unchanged tools ran the installers again.'
-    # A new package reruns every installer, and a pending reboot does not stop them.
     [IO.File]::WriteAllText((Join-Path $destination 'reboot'), '')
     [IO.File]::WriteAllText((Join-Path $data 'test-package.toml'), "[tools.test-package]`nwinget = `"Test.Package`"`n")
     $output = (& $chezmoi @options apply 2>&1) -join "`n"
@@ -142,14 +139,12 @@ function mise {
     Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n") "mise configuration is wrong: $mise"
     Assert ((& git config --file (Join-Path $destination '.gitconfig') --get user.name) -ceq $name) 'Git name was not quoted correctly.'
 
-    # Claude Code writes to its settings, so they are created once and never replaced.
     $claudeSettings = Join-Path $destination '.claude/settings.json'
     Assert (Test-Path -LiteralPath $claudeSettings) 'Claude Code settings were not created.'
     [IO.File]::WriteAllText($claudeSettings, '{}')
     & $chezmoi @options apply
     Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($claudeSettings) -ceq '{}') 'Claude Code settings were replaced.'
 
-    # Agents get nothing from the profile; people get every human snippet and upgrade command.
     $agent = & pwsh -NoProfile -Command ". '$($profile.Replace("'", "''"))'; [bool](Get-Command update -ErrorAction Ignore)"
     Assert ($LASTEXITCODE -eq 0 -and $agent -ceq 'False') 'The profile set up an agent shell.'
     $errors = $null
@@ -163,7 +158,7 @@ function mise {
         }
     }
 
-    # The environment script touches the real user environment, so only a disposable CI runner runs it.
+    # Changes the real user environment, so it runs only on CI.
     $environmentScript = Join-Path $temporary.FullName 'environment.ps1'
     & $chezmoi @options execute-template --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"}}' `
         --file (Join-Path $source '.chezmoiscripts/run_onchange_after_environment.ps1.tmpl') > $environmentScript
@@ -189,19 +184,18 @@ function mise {
         Write-Output 'Skipped running the environment script outside CI.'
     }
 
-    # The settings script changes the real machine, so only a disposable CI runner runs it.
+    # Changes the real machine, so it runs only on CI.
     $settingsScript = Join-Path $temporary.FullName 'settings.ps1'
     & $chezmoi @options execute-template --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"}}' `
         --file (Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl') > $settingsScript
     $errors = $null
     $null = [Management.Automation.Language.Parser]::ParseFile($settingsScript, [ref]$null, [ref]$errors)
     Assert ($errors.Count -eq 0) "Settings script does not parse: $errors"
-    # A tool without a Run entry starts some other way, which the settings script handles by name.
     $settingsTemplate = [IO.File]::ReadAllText((Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl'))
     foreach ($tool in $tools.Keys | Where-Object { $tools[$_].Contains('startup') -and !$tools[$_].Contains('startup_entry') }) {
         Assert ($settingsTemplate.Contains(".tools.$tool ")) "$tool.toml sets startup without startup_entry, and the settings script does not handle it."
     }
-    # The other value of each switch: light theme, the IME's Ctrl+Space left alone, and PowerToys off at sign-in.
+    # The other value of each switch.
     $flipped = (& $chezmoi @options execute-template --file (Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl') `
         --override-data '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false},"tools":{"powertoys":{"startup":"off"}}}') -join "`n"
     Assert ($LASTEXITCODE -eq 0 -and $flipped.Contains('$light = 1') -and $flipped.Contains("'standby-timeout' = 0") -and
