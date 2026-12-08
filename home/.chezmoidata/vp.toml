@@ -1,2 +1,7 @@
 [tools.vp]
 upgrade = "vp upgrade"
+human = '''
+$env:VP_COMPLETE = 'powershell'
+vp | Out-String | Invoke-Expression
+Remove-Item Env:VP_COMPLETE
+'''
