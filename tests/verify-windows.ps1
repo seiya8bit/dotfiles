@@ -109,6 +109,10 @@ function pwsh {
     [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "pwsh $args`n")
     $global:LASTEXITCODE = [int]$env:VP_EXIT
 }
+function vp {
+    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "vp $args`n")
+    $global:LASTEXITCODE = [int]$env:VP_EXIT
+}
 $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
 
 '@
@@ -139,7 +143,7 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
         }
     }
     $calls = [IO.File]::ReadAllLines($log)
-    $expected = @($expected) + 'mise install' + 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex'
+    $expected = @($expected) + 'mise install' + 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex' + 'vp env off'
     Assert (($expected -join "`n") -ceq ($calls -join "`n")) "Install calls changed: $($calls -join "`n")"
     $output = Invoke-Chezmoi apply
     Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllLines($log).Count -eq $calls.Count) "Unchanged tools ran the installers again: $output"
@@ -163,12 +167,15 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
     $vpScript = Expand-Script 35-install-vp
     $env:CHEZMOI_DEST_DIR = $destination
     $env:VP_EXIT = 38
+    $count = [IO.File]::ReadAllLines($log).Count
     $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
-    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('exit 38')) "Vite+ installer failure was not reported: $output"
+    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('installer failed (exit 38)') -and
+        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex') "Vite+ installer failure was not reported: $output"
     $null = New-Item -ItemType File -Force (Join-Path $destination 'vite-plus/bin/vp.exe')
     $count = [IO.File]::ReadAllLines($log).Count
-    & pwsh -NoProfile -File $vpScript
-    Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllLines($log).Count -eq $count) 'The installer ran over an installed Vite+.'
+    $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
+    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('vp env off failed (exit 38)') -and
+        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'vp env off') "An installed Vite+ was reinstalled or its failure not reported: $output"
     $env:VP_EXIT = 0
 
     $mise = [IO.File]::ReadAllText((Join-Path $destination '.config/mise/config.toml'))
@@ -248,7 +255,7 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
         }
         Assert ($null -eq $key.GetValue('DOTFILES_RELOAD')) 'The environment script left a variable behind.'
         Assert ($key.GetValueKind('Path') -eq 'ExpandString' -and
-            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\vite-plus\bin', '%LOCALAPPDATA%\mise\shims') + ($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
+            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\mise\shims', '%LOCALAPPDATA%\vite-plus\bin') +($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
         Assert ($key.GetValue('VP_ENV_FORBIDDEN') -ceq '1' -and $key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'Vite+ variables are not set.'
     } finally {
         $key.Dispose()

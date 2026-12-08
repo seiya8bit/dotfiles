@@ -69,6 +69,7 @@ Set in [windows.toml](home/.chezmoidata/windows.toml):
 | `WinGet failed to install <id> (exit <code>)` | Report the code |
 | `mise install failed (exit <code>)` | Run `mise install` and report the failing tool |
 | `Vite+ installer failed (exit <code>)` | Report the installer's error above it |
+| `vp env off failed (exit <code>)` | Run `vp env off` and report its error |
 | `No version is set for shim: <tool>` | Add the tool, or `mise reshim` if it was removed |
 
 ## Verification
