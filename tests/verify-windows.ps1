@@ -106,7 +106,7 @@ function mise {
 }
 
 '@
-    foreach ($hook in 'install', 'mise') {
+    foreach ($hook in 'install-1-winget', 'install-2-mise') {
         $path = Join-Path $source ".chezmoiscripts/run_onchange_after_$hook.ps1.tmpl"
         [IO.File]::WriteAllText($path, $mock + [IO.File]::ReadAllText($path))
     }
