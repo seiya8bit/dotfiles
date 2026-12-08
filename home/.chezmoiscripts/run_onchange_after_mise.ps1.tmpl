@@ -1,0 +1,9 @@
+$ErrorActionPreference = 'Stop'
+
+# Runs after the install script, which installs mise. Configuration: {{ includeTemplate "dot_config/mise/config.toml.tmpl" . | sha256sum }}
+# WinGet adds mise to PATH for new processes only.
+$env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + $env:PATH
+mise install
+if ($LASTEXITCODE -ne 0) {
+    throw "mise install failed (exit $LASTEXITCODE)."
+}
