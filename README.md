@@ -34,7 +34,7 @@ Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
 
 ## Tool settings
 
-A tool needs `winget` or `mise`.
+A tool needs `winget`, `mise`, or its own script in `home/.chezmoiscripts`.
 
 | Setting | Effect |
 |---|---|
@@ -68,6 +68,8 @@ Set in [windows.toml](home/.chezmoidata/windows.toml):
 | `Reboot to finish installing <id>.` | Tell the user; apply continues |
 | `WinGet failed to install <id> (exit <code>)` | Report the code |
 | `mise install failed (exit <code>)` | Run `mise install` and report the failing tool |
+| `Vite+ installer failed (exit <code>)` | Report the installer's error above it |
+| `vp env off failed (exit <code>)` | Run `vp env off` and report its error |
 | `No version is set for shim: <tool>` | Add the tool, or `mise reshim` if it was removed |
 
 ## Verification

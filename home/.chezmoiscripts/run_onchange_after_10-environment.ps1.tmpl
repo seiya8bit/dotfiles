@@ -1,15 +1,25 @@
 {{ if eq .chezmoi.destDir .chezmoi.homeDir -}}
 $ErrorActionPreference = 'Stop'
 
-$shims = '%LOCALAPPDATA%\mise\shims'
-$expanded = [Environment]::ExpandEnvironmentVariables($shims)
+$ours = @(
+    '%LOCALAPPDATA%\mise\shims'
+{{- if .tools.vp }}
+    # After mise, whose Node.js and package managers win over any Vite+ shims.
+    '%LOCALAPPDATA%\vite-plus\bin'
+{{- end }}
+)
+$expanded = $ours | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
 
 $environment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
 try {
     # Read PATH unexpanded to keep the user's %VARIABLE% references, but drop expanded copies of ours.
     $entries = ("$($environment.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))" -split ';' -ne '') |
-        Where-Object { [Environment]::ExpandEnvironmentVariables($_) -ne $expanded }
-    $environment.SetValue('Path', (@($shims) + @($entries)) -join ';', 'ExpandString')
+        Where-Object { [Environment]::ExpandEnvironmentVariables($_) -notin $expanded }
+    $environment.SetValue('Path', ($ours + @($entries)) -join ';', 'ExpandString')
+{{- if .tools.vp }}
+    # Undocumented: keeps `vp upgrade` from rewriting PATH.
+    $environment.SetValue('VP_SELF_SETUP_NO_MODIFY_PATH', '1')
+{{- end }}
 } finally {
     $environment.Dispose()
 }

@@ -1,0 +1,21 @@
+{{ if .tools.vp -}}
+$ErrorActionPreference = 'Stop'
+
+# The environment script sets these for new processes only.
+$env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + $env:PATH
+$env:VP_SELF_SETUP_NO_MODIFY_PATH = '1'
+if (!(Test-Path -LiteralPath "$env:LOCALAPPDATA\vite-plus\bin\vp.exe")) {
+    # mise keeps Node.js and package managers.
+    $env:VP_NODE_MANAGER = 'no'
+    $env:VP_PM_MANAGER = 'no'
+    pwsh -NoProfile -Command 'irm https://vite.plus/ps1 | iex'
+    if ($LASTEXITCODE -ne 0) {
+        throw "Vite+ installer failed (exit $LASTEXITCODE)."
+    }
+}
+# The same choice for an install made without those variables.
+vp env off
+if ($LASTEXITCODE -ne 0) {
+    throw "vp env off failed (exit $LASTEXITCODE)."
+}
+{{ end -}}

@@ -81,11 +81,12 @@ try {
         Assert $valid "windows.toml has a malformed $($setting.Key)."
     }
     $settingNames = Get-DocumentedSetting 'Tool settings'
+    $scripts = (Get-ChildItem -LiteralPath (Join-Path $source '.chezmoiscripts')).FullName | ForEach-Object { [IO.File]::ReadAllText($_) }
     $patterns = @{ source = '^(winget|msstore)$'; startup = '^(on|off)$' }
     $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; mise_name = 'mise'; startup_entry = 'startup' }
     foreach ($tool in $tools.GetEnumerator()) {
         $settings = $tool.Value
-        Assert ($settings.Contains('winget') -or $settings.Contains('mise')) "$($tool.Key) installs nothing."
+        Assert ($settings.Contains('winget') -or $settings.Contains('mise') -or "$scripts".Contains(".tools.$($tool.Key) ")) "$($tool.Key) installs nothing."
         foreach ($setting in $settings.GetEnumerator()) {
             Assert ($setting.Key -cin $settingNames -and $setting.Value -is [string] -and $setting.Value -cmatch ($patterns[$setting.Key] ?? '.')) "$($tool.Key) has an unknown or malformed $($setting.Key)."
             Assert (!$requires[$setting.Key] -or $settings.Contains($requires[$setting.Key])) "$($tool.Key) sets $($setting.Key) without $($requires[$setting.Key])."
@@ -104,9 +105,18 @@ function mise {
     [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "mise $args`n")
     $global:LASTEXITCODE = 0
 }
+function pwsh {
+    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "pwsh $args`n")
+    $global:LASTEXITCODE = [int]$env:VP_EXIT
+}
+function vp {
+    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "vp $args`n")
+    $global:LASTEXITCODE = [int]$env:VP_EXIT
+}
+$env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
 
 '@
-    foreach ($hook in '20-install-winget', '30-install-mise') {
+    foreach ($hook in '20-install-winget', '30-install-mise', '35-install-vp') {
         $path = Join-Path $source ".chezmoiscripts/run_onchange_after_$hook.ps1.tmpl"
         [IO.File]::WriteAllText($path, $mock + [IO.File]::ReadAllText($path))
     }
@@ -133,7 +143,8 @@ function mise {
         }
     }
     $calls = [IO.File]::ReadAllLines($log)
-    Assert (((@($expected) + 'mise install') -join "`n") -ceq ($calls -join "`n")) "Install calls changed: $($calls -join "`n")"
+    $expected = @($expected) + 'mise install' + 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex' + 'vp env off'
+    Assert (($expected -join "`n") -ceq ($calls -join "`n")) "Install calls changed: $($calls -join "`n")"
     $output = Invoke-Chezmoi apply
     Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllLines($log).Count -eq $calls.Count) "Unchanged tools ran the installers again: $output"
 
@@ -141,7 +152,7 @@ function mise {
     [IO.File]::WriteAllText((Join-Path $data 'test-package.toml'), "[tools.test-package]`nwinget = `"Test.Package`"`n")
     $output = Invoke-Chezmoi apply
     $rerun = @([IO.File]::ReadAllLines($log) | Select-Object -Skip $calls.Count)
-    Assert ($LASTEXITCODE -eq 0 -and $output.Contains('Reboot to finish installing') -and $rerun.Count -eq $calls.Count -and
+    Assert ($LASTEXITCODE -eq 0 -and $output.Contains('Reboot to finish installing') -and $rerun.Count -eq @($calls -cmatch '^(install|pin) ').Count + 1 -and
         @($rerun -match '^install --id Test\.Package ').Count -eq 1 -and $rerun -notcontains 'mise install') "A new package did not rerun WinGet alone: $output"
     $env:WINGET_EXIT = -1978335135
     $count = [IO.File]::ReadAllLines($log).Count
@@ -152,6 +163,20 @@ function mise {
     [IO.File]::Delete((Join-Path $data 'test-runtime.toml'))
     $output = Invoke-Chezmoi apply
     Assert ($LASTEXITCODE -eq 0) "Apply after removing test tools failed: $output"
+
+    $vpScript = Expand-Script 35-install-vp
+    $env:CHEZMOI_DEST_DIR = $destination
+    $env:VP_EXIT = 38
+    $count = [IO.File]::ReadAllLines($log).Count
+    $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
+    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('installer failed (exit 38)') -and
+        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex') "Vite+ installer failure was not reported: $output"
+    $null = New-Item -ItemType File -Force (Join-Path $destination 'vite-plus/bin/vp.exe')
+    $count = [IO.File]::ReadAllLines($log).Count
+    $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
+    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('vp env off failed (exit 38)') -and
+        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'vp env off') "An installed Vite+ was reinstalled or its failure not reported: $output"
+    $env:VP_EXIT = 0
 
     $mise = [IO.File]::ReadAllText((Join-Path $destination '.config/mise/config.toml'))
     $entries = foreach ($tool in $names | Where-Object { $tools[$_].Contains('mise') }) {
@@ -223,14 +248,15 @@ function mise {
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
         $original = "$($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
-        $key.SetValue('Path', "$original;$env:LOCALAPPDATA\mise\shims", 'ExpandString')
+        $key.SetValue('Path', "$original;$env:LOCALAPPDATA\mise\shims;$env:LOCALAPPDATA\vite-plus\bin", 'ExpandString')
         foreach ($run in 1, 2) {
             & pwsh -NoProfile -File $environmentScript
             Assert ($LASTEXITCODE -eq 0) 'Environment script failed.'
         }
         Assert ($null -eq $key.GetValue('DOTFILES_RELOAD')) 'The environment script left a variable behind.'
         Assert ($key.GetValueKind('Path') -eq 'ExpandString' -and
-            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\mise\shims') + ($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
+            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\mise\shims', '%LOCALAPPDATA%\vite-plus\bin') +($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
+        Assert ($key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'VP_SELF_SETUP_NO_MODIFY_PATH is not set.'
     } finally {
         $key.Dispose()
     }
