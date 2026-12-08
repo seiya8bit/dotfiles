@@ -1,0 +1,15 @@
+{{ if .tools.vp -}}
+$ErrorActionPreference = 'Stop'
+
+if (Test-Path -LiteralPath "$env:LOCALAPPDATA\vite-plus\bin\vp.exe") {
+    return
+}
+# The installer needs mise's Node.js and pnpm, and the environment script sets these for new processes only.
+$env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + $env:PATH
+$env:VP_ENV_FORBIDDEN = '1'
+$env:VP_SELF_SETUP_NO_MODIFY_PATH = '1'
+pwsh -NoProfile -Command 'irm https://vite.plus/ps1 | iex'
+if ($LASTEXITCODE -ne 0) {
+    throw "Vite+ installer failed (exit $LASTEXITCODE)."
+}
+{{ end -}}

@@ -1,2 +1,2 @@
 [tools.vp]
-mise = "latest"
+upgrade = "vp upgrade"

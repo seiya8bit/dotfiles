@@ -1,15 +1,26 @@
 {{ if eq .chezmoi.destDir .chezmoi.homeDir -}}
 $ErrorActionPreference = 'Stop'
 
-$shims = '%LOCALAPPDATA%\mise\shims'
-$expanded = [Environment]::ExpandEnvironmentVariables($shims)
+$ours = @(
+{{- if .tools.vp }}
+    # Ahead of mise, whose shims would keep an npm vp that is still installed.
+    '%LOCALAPPDATA%\vite-plus\bin'
+{{- end }}
+    '%LOCALAPPDATA%\mise\shims'
+)
+$expanded = $ours | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
 
 $environment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
 try {
     # Read PATH unexpanded to keep the user's %VARIABLE% references, but drop expanded copies of ours.
     $entries = ("$($environment.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))" -split ';' -ne '') |
-        Where-Object { [Environment]::ExpandEnvironmentVariables($_) -ne $expanded }
-    $environment.SetValue('Path', (@($shims) + @($entries)) -join ';', 'ExpandString')
+        Where-Object { [Environment]::ExpandEnvironmentVariables($_) -notin $expanded }
+    $environment.SetValue('Path', ($ours + @($entries)) -join ';', 'ExpandString')
+{{- if .tools.vp }}
+    # Vite+ leaves Node.js and package managers to mise, and leaves PATH to this script when it upgrades.
+    $environment.SetValue('VP_ENV_FORBIDDEN', '1')
+    $environment.SetValue('VP_SELF_SETUP_NO_MODIFY_PATH', '1')
+{{- end }}
 } finally {
     $environment.Dispose()
 }
