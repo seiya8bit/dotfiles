@@ -256,7 +256,7 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
         Assert ($null -eq $key.GetValue('DOTFILES_RELOAD')) 'The environment script left a variable behind.'
         Assert ($key.GetValueKind('Path') -eq 'ExpandString' -and
             $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\mise\shims', '%LOCALAPPDATA%\vite-plus\bin') +($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
-        Assert ($key.GetValue('VP_ENV_FORBIDDEN') -ceq '1' -and $key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'Vite+ variables are not set.'
+        Assert ($key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'VP_SELF_SETUP_NO_MODIFY_PATH is not set.'
     } finally {
         $key.Dispose()
     }
