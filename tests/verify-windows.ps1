@@ -106,7 +106,7 @@ function mise {
 }
 
 '@
-    foreach ($hook in 'install-1-winget', 'install-2-mise') {
+    foreach ($hook in '20-install-winget', '30-install-mise') {
         $path = Join-Path $source ".chezmoiscripts/run_onchange_after_$hook.ps1.tmpl"
         [IO.File]::WriteAllText($path, $mock + [IO.File]::ReadAllText($path))
     }
@@ -203,14 +203,14 @@ function mise {
     $output = Invoke-Chezmoi verify
     Assert ($LASTEXITCODE -eq 0) "Target verification failed: $output"
 
-    $environmentScript = Expand-Script environment
-    $settingsScript = Expand-Script settings
-    $settingsTemplate = [IO.File]::ReadAllText((Join-Path $source '.chezmoiscripts/run_onchange_after_settings.ps1.tmpl'))
+    $environmentScript = Expand-Script 10-environment
+    $settingsScript = Expand-Script 40-settings
+    $settingsTemplate = [IO.File]::ReadAllText((Join-Path $source '.chezmoiscripts/run_onchange_after_40-settings.ps1.tmpl'))
     foreach ($tool in $tools.Keys | Where-Object { $tools[$_].Contains('startup') -and !$tools[$_].Contains('startup_entry') }) {
         Assert ($settingsTemplate.Contains(".tools.$tool ")) "$tool.toml sets startup without startup_entry, and the settings script does not handle it."
     }
     # The other value of each switch.
-    $flippedScript = Expand-Script settings '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false},"tools":{"powertoys":{"startup":"off"}}}'
+    $flippedScript = Expand-Script 40-settings '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false},"tools":{"powertoys":{"startup":"off"}}}'
     $flipped = [IO.File]::ReadAllText($flippedScript)
     Assert ($flipped.Contains('$light = 1') -and $flipped.Contains("'standby-timeout' = 0") -and
         !$flipped.Contains('KeyAssignmentCtrlSpace') -and $flipped.Contains('Unregister-ScheduledTask')) "The settings script ignores windows.toml or powertoys.toml: $flipped"

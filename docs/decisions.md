@@ -15,6 +15,7 @@ Counts come from the user's agent transcripts and PowerShell history, 2026-11-04
 - **Windows settings:** requested by the user. `run_onchange` writes them only when the script changes, so a later change in Settings stays until then. `KeyAssignmentCtrlSpace` is undocumented; its value comes from the user's PC. PowerToys starts from its `\PowerToys\Autorun for <user>` task, which it deletes at launch if `settings.json` has `"startup": false`, so the script sets both the task and that value. Other apps write their `HKCU` Run entries back after a deletion, so `startup` sets Windows' own switch for the entry. An Electron app clears that switch only when it turns its own login item on.
 - **`AGENTS.md`:** Claude Code reads it from v2.1.277 by default, but only while no `CLAUDE.md` or `CLAUDE.local.md` exists in the working directory or above it.
 - **mise installs npm packages with npm:** with `auto`, mise used its own installer, which left `vite-plus` without the `tsrs-lint` binary, so `vp check` failed.
+- **Script numbers:** chezmoi runs scripts in name order and reruns a renamed `run_onchange_` script, so the numbers state the order and leave gaps for new scripts.
 - **Renovate:** Dependabot reads neither mise configuration nor tool files.
 
 ## Pinned versions
