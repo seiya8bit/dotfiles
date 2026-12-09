@@ -83,7 +83,7 @@ try {
     $settingNames = Get-DocumentedSetting 'Tool settings'
     $scripts = (Get-ChildItem -LiteralPath (Join-Path $source '.chezmoiscripts')).FullName | ForEach-Object { [IO.File]::ReadAllText($_) }
     $patterns = @{ source = '^(winget|msstore)$'; startup = '^(on|off)$' }
-    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; mise_name = 'mise'; startup_entry = 'startup' }
+    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; startup_entry = 'startup' }
     foreach ($tool in $tools.GetEnumerator()) {
         $settings = $tool.Value
         Assert ($settings.Contains('winget') -or $settings.Contains('mise') -or "$scripts".Contains(".tools.$($tool.Key) ")) "$($tool.Key) installs nothing."
@@ -180,7 +180,7 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
 
     $mise = [IO.File]::ReadAllText((Join-Path $destination '.config/mise/config.toml'))
     $entries = foreach ($tool in $names | Where-Object { $tools[$_].Contains('mise') }) {
-        "`"$($tools[$tool]['mise_name'] ?? $tool)`" = `"$($tools[$tool].mise)`""
+        "`"$tool`" = `"$($tools[$tool].mise)`""
     }
     Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n") "mise configuration is wrong: $mise"
     Assert ((& git config --file (Join-Path $destination '.gitconfig') --get user.name) -ceq $name) 'Git name was not quoted correctly.'

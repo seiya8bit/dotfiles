@@ -14,19 +14,18 @@ Counts come from the user's agent transcripts and PowerShell history, 2026-11-04
 - **`~/.claude/settings.json`:** the user chose to manage it, for clean installs. It is created only when absent, because Claude Code writes to it.
 - **Windows settings:** requested by the user. `run_onchange` writes them only when the script changes, so a later change in Settings stays until then. `KeyAssignmentCtrlSpace` is undocumented; its value comes from the user's PC. PowerToys starts from its `\PowerToys\Autorun for <user>` task, which it deletes at launch if `settings.json` has `"startup": false`, so the script sets both the task and that value. Other apps write their `HKCU` Run entries back after a deletion, so `startup` sets Windows' own switch for the entry. An Electron app clears that switch only when it turns its own login item on.
 - **`AGENTS.md`:** Claude Code reads it from v2.1.277 by default, but only while no `CLAUDE.md` or `CLAUDE.local.md` exists in the working directory or above it.
-- **Vite+ through its official installer:** a `vp` installed as an npm package builds with its own Vite rather than the project's `vite-plus`, so a Cloudflare Worker kept `require` calls and crashed at startup. Vite+ manages Node.js and package managers, so a project's `.node-version` and `packageManager` pick them without a `mise.toml`. Its default Node.js stays unset, so it is the latest LTS, which `cf` needs because it supports only even release lines. Vite+'s bin precedes mise's shims, whose leftover `node` and `pnpm` fail without a version, and mise installs `cf` with its own installer because Vite+'s `npm` links global packages into that bin. The undocumented `VP_SELF_SETUP_NO_MODIFY_PATH` stops the installer and `vp upgrade` from rewriting the user PATH, which expands its `%VARIABLE%` references; Vite+ documents no other way.
+- **Vite+ through its official installer:** a `vp` installed as an npm package builds with its own Vite rather than the project's `vite-plus`, so a Cloudflare Worker kept `require` calls and crashed at startup. Vite+ manages Node.js and package managers, so a project's `.node-version` and `packageManager` pick them without a `mise.toml`. Vite+'s bin precedes mise's shims, whose leftover `node` and `pnpm` fail without a version. The undocumented `VP_SELF_SETUP_NO_MODIFY_PATH` stops the installer and `vp upgrade` from rewriting the user PATH, which expands its `%VARIABLE%` references; Vite+ documents no other way.
 - **Script numbers:** chezmoi runs scripts in name order and reruns a renamed `run_onchange_` script, so the numbers state the order and leave gaps for new scripts.
 - **Renovate:** Dependabot reads neither mise configuration nor tool files.
 
 ## Pinned versions
 
 - **CLIP STUDIO PAINT 5.0.4:** perpetual license.
-- **`cf` beta:** mise's `latest` skips prereleases and gives 0.15.0. Use `latest` from 1.0.0.
 
 ## Tools
 
 - **`python`:** 1,289 runs, so global through mise.
-- **`cf`, Supabase CLI, Vite+ (`vp`):** requested by the user. Supabase has no WinGet package and refuses global npm.
+- **Vite+ (`vp`):** requested by the user.
 - **Godot:** through mise rather than WinGet, so projects can pin versions in `mise.toml`.
 - **`eza`:** `ls` is the most used human command, at 511 of 2,317 PowerShell history lines.
 - **humanizer:** requested by the user for the English docs.
