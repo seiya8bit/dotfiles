@@ -23,7 +23,7 @@ Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
    - In Windows Terminal, make PowerShell 7 the default profile and select `JetBrainsMono NFM`.
    - Install the XPPenTablet driver from XP-Pen's site.
    - Enable Bitwarden's SSH agent, then run `ssh -o StrictHostKeyChecking=accept-new -T git@github.com`.
-   - Sign in: `gh auth login --web --git-protocol ssh --skip-ssh-key`, `claude`, `cf auth login`, `supabase login`, `bw login`, desktop apps.
+   - Sign in: `gh auth login --web --git-protocol ssh --skip-ssh-key`, `claude`, `bw login`, desktop apps.
 
 ## Tasks
 
@@ -43,7 +43,6 @@ A tool needs `winget`, `mise`, or its own script in `home/.chezmoiscripts`.
 | `version` | Installs and pins this WinGet version |
 | `override` | Installer arguments |
 | `mise` | mise version |
-| `mise_name` | mise name, if not the file name |
 | `human` | PowerShell run only in human shells, in file name order |
 | `upgrade` | Command `update` runs after WinGet upgrades |
 | `startup` | `on` or `off` at sign-in, through the Settings > Apps > Startup switch for `startup_entry`, else a handler in the settings script |
@@ -69,7 +68,7 @@ Set in [windows.toml](home/.chezmoidata/windows.toml):
 | `WinGet failed to install <id> (exit <code>)` | Report the code |
 | `mise install failed (exit <code>)` | Run `mise install` and report the failing tool |
 | `Vite+ installer failed (exit <code>)` | Report the installer's error above it |
-| `vp env off failed (exit <code>)` | Run `vp env off` and report its error |
+| `vp env on failed (exit <code>)` | Run `vp env on` and report its error |
 | `No version is set for shim: <tool>` | Add the tool, or `mise reshim` if it was removed |
 
 ## Verification

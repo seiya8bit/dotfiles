@@ -83,7 +83,7 @@ try {
     $settingNames = Get-DocumentedSetting 'Tool settings'
     $scripts = (Get-ChildItem -LiteralPath (Join-Path $source '.chezmoiscripts')).FullName | ForEach-Object { [IO.File]::ReadAllText($_) }
     $patterns = @{ source = '^(winget|msstore)$'; startup = '^(on|off)$' }
-    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; mise_name = 'mise'; startup_entry = 'startup' }
+    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; startup_entry = 'startup' }
     foreach ($tool in $tools.GetEnumerator()) {
         $settings = $tool.Value
         Assert ($settings.Contains('winget') -or $settings.Contains('mise') -or "$scripts".Contains(".tools.$($tool.Key) ")) "$($tool.Key) installs nothing."
@@ -143,7 +143,7 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
         }
     }
     $calls = [IO.File]::ReadAllLines($log)
-    $expected = @($expected) + 'mise install' + 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex' + 'vp env off'
+    $expected = @($expected) + 'mise install' + 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex' + 'vp env on'
     Assert (($expected -join "`n") -ceq ($calls -join "`n")) "Install calls changed: $($calls -join "`n")"
     $output = Invoke-Chezmoi apply
     Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllLines($log).Count -eq $calls.Count) "Unchanged tools ran the installers again: $output"
@@ -174,15 +174,15 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
     $null = New-Item -ItemType File -Force (Join-Path $destination 'vite-plus/bin/vp.exe')
     $count = [IO.File]::ReadAllLines($log).Count
     $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
-    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('vp env off failed (exit 38)') -and
-        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'vp env off') "An installed Vite+ was reinstalled or its failure not reported: $output"
+    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('vp env on failed (exit 38)') -and
+        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'vp env on') "An installed Vite+ was reinstalled or its failure not reported: $output"
     $env:VP_EXIT = 0
 
     $mise = [IO.File]::ReadAllText((Join-Path $destination '.config/mise/config.toml'))
     $entries = foreach ($tool in $names | Where-Object { $tools[$_].Contains('mise') }) {
-        "`"$($tools[$tool]['mise_name'] ?? $tool)`" = `"$($tools[$tool].mise)`""
+        "`"$tool`" = `"$($tools[$tool].mise)`""
     }
-    Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n`n[settings]`nnpm.package_manager = `"npm`"`n") "mise configuration is wrong: $mise"
+    Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n") "mise configuration is wrong: $mise"
     Assert ((& git config --file (Join-Path $destination '.gitconfig') --get user.name) -ceq $name) 'Git name was not quoted correctly.'
 
     $claudeSettings = Join-Path $destination '.claude/settings.json'
@@ -248,14 +248,14 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
         $original = "$($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
-        $key.SetValue('Path', "$original;$env:LOCALAPPDATA\mise\shims;$env:LOCALAPPDATA\vite-plus\bin", 'ExpandString')
+        $key.SetValue('Path', "$original;$env:LOCALAPPDATA\vite-plus\bin;$env:LOCALAPPDATA\mise\shims", 'ExpandString')
         foreach ($run in 1, 2) {
             & pwsh -NoProfile -File $environmentScript
             Assert ($LASTEXITCODE -eq 0) 'Environment script failed.'
         }
         Assert ($null -eq $key.GetValue('DOTFILES_RELOAD')) 'The environment script left a variable behind.'
         Assert ($key.GetValueKind('Path') -eq 'ExpandString' -and
-            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\mise\shims', '%LOCALAPPDATA%\vite-plus\bin') +($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
+            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\vite-plus\bin', '%LOCALAPPDATA%\mise\shims') +($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
         Assert ($key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'VP_SELF_SETUP_NO_MODIFY_PATH is not set.'
     } finally {
         $key.Dispose()

@@ -2,11 +2,11 @@
 $ErrorActionPreference = 'Stop'
 
 $ours = @(
-    '%LOCALAPPDATA%\mise\shims'
 {{- if .tools.vp }}
-    # After mise, whose Node.js and package managers win over any Vite+ shims.
+    # Before mise, whose leftover node and pnpm shims fail without a version.
     '%LOCALAPPDATA%\vite-plus\bin'
 {{- end }}
+    '%LOCALAPPDATA%\mise\shims'
 )
 $expanded = $ours | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
 
