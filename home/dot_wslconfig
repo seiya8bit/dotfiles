@@ -1,2 +1,5 @@
 [experimental]
 sparseVhd=true
+
+[wsl2]
+memory=6GB
