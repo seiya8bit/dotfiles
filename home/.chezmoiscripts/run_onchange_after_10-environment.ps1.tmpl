@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 
 $ours = @(
-{{- if .tools.vp }}
+{{- if hasKey .tools "vp" }}
     # Before mise, whose leftover node and pnpm shims fail without a version.
     '%LOCALAPPDATA%\vite-plus\bin'
 {{- end }}
@@ -10,19 +10,14 @@ $ours = @(
 )
 $expanded = $ours | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
 
-$environment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-try {
-    # Read PATH unexpanded to keep the user's %VARIABLE% references, but drop expanded copies of ours.
-    $entries = ("$($environment.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))" -split ';' -ne '') |
-        Where-Object { [Environment]::ExpandEnvironmentVariables($_) -notin $expanded }
-    $environment.SetValue('Path', ($ours + @($entries)) -join ';', 'ExpandString')
-{{- if .tools.vp }}
-    # Undocumented: keeps `vp upgrade` from rewriting PATH.
-    $environment.SetValue('VP_SELF_SETUP_NO_MODIFY_PATH', '1')
+# Read PATH unexpanded to keep the user's %VARIABLE% references, but drop expanded copies of ours.
+$entries = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';' |
+    Where-Object { $_ -and [Environment]::ExpandEnvironmentVariables($_) -notin $expanded }
+[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Environment', 'Path', ($ours + @($entries)) -join ';', 'ExpandString')
+{{- if hasKey .tools "vp" }}
+# Undocumented: keeps `vp upgrade` from rewriting PATH.
+[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Environment', 'VP_SELF_SETUP_NO_MODIFY_PATH', '1')
 {{- end }}
-} finally {
-    $environment.Dispose()
-}
 # Clearing an unused variable makes .NET tell running programs, such as Explorer, to reload the environment.
 [Environment]::SetEnvironmentVariable('DOTFILES_RELOAD', [NullString]::Value, 'User')
 {{ end -}}

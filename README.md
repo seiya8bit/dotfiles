@@ -29,6 +29,7 @@ Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
 
 - **Add a tool:** create `home/.chezmoidata/<tool>.toml` with `[tools.<tool>]`. Check the ID with `winget show --id <id> --exact --source winget`, or `Backend` in `mise tool <name>`, since a mise name can mean another project.
 - **Remove a tool:** delete its file. The package stays installed.
+- **Change a Windows setting:** edit [windows.toml](home/.chezmoidata/windows.toml).
 - **Upgrade:** agents run `chezmoi update --apply=false`, read `chezmoi diff`, run `chezmoi apply`, then the rest of `update` from the [profile](home/Documents/PowerShell/profile.ps1.tmpl), adding `--disable-interactivity` to WinGet.
 - **Update humanizer:** `curl.exe -fsSL https://raw.githubusercontent.com/blader/humanizer/main/SKILL.md -o .claude/skills/humanizer/SKILL.md`.
 
@@ -48,28 +49,11 @@ A tool needs `winget`, `mise`, or its own script in `home/.chezmoiscripts`.
 | `startup` | `on` or `off` at sign-in, through the Settings > Apps > Startup switch for `startup_entry`, else a handler in the settings script |
 | `startup_entry` | The tool's value name in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
-## Windows settings
-
-Set in [windows.toml](home/.chezmoidata/windows.toml):
-
-| Setting | Effect |
-|---|---|
-| `sleep_minutes` | Idle minutes to sleep, on AC and battery; `0` never |
-| `display_off_minutes` | Same, for turning the display off |
-| `dark_mode` | `true` dark, `false` light, for Windows and apps |
-| `ctrl_space_ime` | `true`: Ctrl+Space toggles the Japanese IME; `false`: left as is |
-
 ## Failures
 
-| Symptom | Action |
-|---|---|
-| `Documents is redirected to ...` | **Person:** stop OneDrive's Documents backup, then apply again |
-| `Reboot to finish installing <id>.` | Tell the user; apply continues |
-| `WinGet failed to install <id> (exit <code>)` | Report the code |
-| `mise install failed (exit <code>)` | Run `mise install` and report the failing tool |
-| `Vite+ installer failed (exit <code>)` | Report the installer's error above it |
-| `vp env on failed (exit <code>)` | Run `vp env on` and report its error |
-| `No version is set for shim: <tool>` | Add the tool, or `mise reshim` if it was removed |
+- `Reboot to finish installing <id>.`: tell the user. Apply continues.
+- `No version is set for shim: <tool>`: add the tool, or run `mise reshim` if it was removed.
+- Any other error stops apply. Report it with its exit code and the output above it.
 
 ## Verification
 

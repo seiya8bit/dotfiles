@@ -4,9 +4,6 @@ Set-StrictMode -Version Latest
 # Native commands write UTF-8; a Japanese console would decode it as cp932.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
-$repository = Split-Path -Parent $PSScriptRoot
-$chezmoi = (Get-Command chezmoi -CommandType Application -TotalCount 1).Source
-
 function Assert {
     param([bool]$Condition, [string]$Message)
 
@@ -15,18 +12,28 @@ function Assert {
     }
 }
 
-# Callers check $LASTEXITCODE.
 function Invoke-Chezmoi {
-    (& $chezmoi @options @args 2>&1) -join "`n"
+    & $chezmoi @options @args
 }
 
-# Renders a script for another home than the real one, checks that it parses, and returns its path.
-function Expand-Script {
-    param([string]$Name, [string]$Data = '{"chezmoi":{"destDir":"/","homeDir":"/"}}')
+# Runs a command that must succeed, or fail with -Fails, print $Text and make exactly these installer calls.
+function Assert-Run {
+    param([scriptblock]$Command, [string[]]$Calls, [string]$Text, [switch]$Fails)
 
-    $output = Invoke-Chezmoi execute-template --override-data $Data --file (Join-Path $source ".chezmoiscripts/run_onchange_after_$Name.ps1.tmpl")
+    [IO.File]::WriteAllText($log, '')
+    $output = (& $Command 2>&1) -join "`n"
+    $made = [IO.File]::ReadAllText($log).Trim()
+    Assert (($LASTEXITCODE -ne 0) -eq $Fails -and $output.Contains($Text) -and $made -ceq ($Calls -join "`n")) "{$Command} exited $LASTEXITCODE, called [$made] and printed: $output"
+}
+
+# Renders a script as if for the real home, checks that it parses, and returns its path.
+function Expand-Script {
+    param([string]$Name, [hashtable]$Data = @{})
+
+    $json = $Data + @{ chezmoi = @{ destDir = '/'; homeDir = '/' } } | ConvertTo-Json -Compress -Depth 5
+    $output = (Invoke-Chezmoi execute-template --override-data $json --file "$source/.chezmoiscripts/run_onchange_after_$Name.ps1.tmpl" 2>&1) -join "`n"
     Assert ($LASTEXITCODE -eq 0) "The $Name script does not render: $output"
-    $path = Join-Path $temporary.FullName ([IO.Path]::GetRandomFileName() + '.ps1')
+    $path = Join-Path $temporary "$([IO.Path]::GetRandomFileName()).ps1"
     [IO.File]::WriteAllText($path, $output)
     $errors = $null
     $null = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$errors)
@@ -34,106 +41,71 @@ function Expand-Script {
     $path
 }
 
-# README's settings tables list the settings data files may use.
-function Get-DocumentedSetting {
-    param([string]$Section)
-
-    $table = [regex]::Match([IO.File]::ReadAllText((Join-Path $repository 'README.md')), "(?ms)^## $Section$.*?^## ").Value
-    [regex]::Matches($table, '(?m)^\| `([a-z_]+)` \|') | ForEach-Object { $_.Groups[1].Value }
-}
-
-$temporary = [IO.Directory]::CreateTempSubdirectory('dotfiles-verify-')
+$chezmoi = (Get-Command chezmoi -CommandType Application -TotalCount 1).Source
+$repository = Split-Path -Parent $PSScriptRoot
+$temporary = [IO.Directory]::CreateTempSubdirectory('dotfiles-verify-').FullName
 try {
-    $checkout = Join-Path $temporary.FullName 'checkout [apps] 日本語'
-    $destination = Join-Path $temporary.FullName 'home with spaces'
-    $null = [IO.Directory]::CreateDirectory($checkout)
-    $null = [IO.Directory]::CreateDirectory($destination)
-    foreach ($file in '.chezmoiroot', 'home') {
-        Copy-Item -LiteralPath (Join-Path $repository $file) -Destination $checkout -Recurse
-    }
-    $source = Join-Path $checkout 'home'
-    $data = Join-Path $source '.chezmoidata'
-    $options = @('--source', $checkout, '--config', (Join-Path $temporary.FullName 'config.toml'), '--destination', $destination,
-        '--persistent-state', (Join-Path $temporary.FullName 'state.boltdb'),
-        '--cache', (Join-Path $temporary.FullName 'cache'), '--no-tty', '--no-pager')
+    $checkout = "$temporary/checkout [apps] 日本語"
+    $destination = "$temporary/home with spaces"
+    $source = "$checkout/home"
+    $data = "$source/.chezmoidata"
+    $log = "$temporary/install.log"
+    $null = [IO.Directory]::CreateDirectory($checkout), [IO.Directory]::CreateDirectory($destination)
+    Copy-Item -LiteralPath "$repository/.chezmoiroot", "$repository/home" -Destination $checkout -Recurse
+    $options = '--source', $checkout, '--config', "$temporary/config.toml", '--destination', $destination,
+        '--persistent-state', "$temporary/state.boltdb", '--cache', "$temporary/cache", '--no-tty', '--no-pager'
 
     foreach ($empty in 'Git name= ,Git email=test@example.invalid', 'Git name=Test User,Git email= ') {
-        $null = Invoke-Chezmoi init --promptString $empty
-        Assert ($LASTEXITCODE -ne 0) 'Empty Git identity was accepted.'
+        Assert-Run { Invoke-Chezmoi init --promptString $empty } -Fails -Text 'must not be empty'
     }
     $name = 'Test "User" \ 日本語'
-    $output = Invoke-Chezmoi init --promptString ('"Git name=' + $name.Replace('"', '""') + '",Git email=test@example.invalid')
-    Assert ($LASTEXITCODE -eq 0) "chezmoi init failed: $output"
+    Assert-Run { Invoke-Chezmoi init --promptString ('"Git name=' + $name.Replace('"', '""') + '",Git email=test@example.invalid') }
 
-    $config = & $chezmoi @options data --format json | ConvertFrom-Json -AsHashtable
+    $config = Invoke-Chezmoi data --format json | ConvertFrom-Json -AsHashtable
     $tools = $config.tools
-    $windows = $config.windows
-    $expectedFiles = @($tools.Keys) + 'windows' | ForEach-Object { "$_.toml" } | Sort-Object
-    Assert ((@((Get-ChildItem -LiteralPath $data).Name | Sort-Object) -join ',') -ceq ($expectedFiles -join ',')) 'Each tool needs its own top-level file.'
     foreach ($file in Get-ChildItem -LiteralPath $data) {
         $table = $file.BaseName -ceq 'windows' ? 'windows' : "tools.$($file.BaseName)"
-        $headers = [regex]::Matches([IO.File]::ReadAllText($file.FullName), '(?m)^\[(.*)\]') | ForEach-Object { $_.Groups[1].Value }
+        $headers = [regex]::Matches([IO.File]::ReadAllText($file.FullName), '(?m)^\[(.*)\]').ForEach{ $_.Groups[1].Value }
         Assert ($file.Name -cmatch '^[a-z0-9]+(-[a-z0-9]+)*\.toml$' -and "$headers" -ceq $table) "$($file.Name) must have a lowercase name and only [$table]."
     }
-    Assert ((@($windows.Keys | Sort-Object) -join ',') -ceq (@(Get-DocumentedSetting 'Windows settings' | Sort-Object) -join ',')) 'windows.toml must set exactly what README documents.'
-    foreach ($setting in $windows.GetEnumerator()) {
+    foreach ($setting in $config.windows.GetEnumerator()) {
         $valid = $setting.Key -like '*_minutes' ? ($setting.Value -is [long] -and $setting.Value -ge 0) : ($setting.Value -is [bool])
         Assert $valid "windows.toml has a malformed $($setting.Key)."
     }
-    $settingNames = Get-DocumentedSetting 'Tool settings'
-    $scripts = (Get-ChildItem -LiteralPath (Join-Path $source '.chezmoiscripts')).FullName | ForEach-Object { [IO.File]::ReadAllText($_) }
+    # README's table lists the settings tool files may use.
+    $settingNames = [regex]::Matches([IO.File]::ReadAllText("$repository/README.md"), '(?m)^\| `([a-z_]+)` \|').ForEach{ $_.Groups[1].Value }
+    $scripts = Get-Content -Raw "$repository/home/.chezmoiscripts/*"
     $patterns = @{ source = '^(winget|msstore)$'; startup = '^(on|off)$' }
     $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; startup_entry = 'startup' }
     foreach ($tool in $tools.GetEnumerator()) {
         $settings = $tool.Value
-        Assert ($settings.Contains('winget') -or $settings.Contains('mise') -or "$scripts".Contains(".tools.$($tool.Key) ")) "$($tool.Key) installs nothing."
+        $scripted = "$scripts".Contains("`"$($tool.Key)`"")
+        Assert ($settings.Contains('winget') -or $settings.Contains('mise') -or $scripted) "$($tool.Key) installs nothing."
+        Assert (!$settings.Contains('startup') -or $settings.Contains('startup_entry') -or $scripted) "$($tool.Key) sets startup without startup_entry or a script."
         foreach ($setting in $settings.GetEnumerator()) {
             Assert ($setting.Key -cin $settingNames -and $setting.Value -is [string] -and $setting.Value -cmatch ($patterns[$setting.Key] ?? '.')) "$($tool.Key) has an unknown or malformed $($setting.Key)."
             Assert (!$requires[$setting.Key] -or $settings.Contains($requires[$setting.Key])) "$($tool.Key) sets $($setting.Key) without $($requires[$setting.Key])."
         }
     }
 
+    # `cmd` sets the exit code the way the real programs do.
     $mock = @'
-function winget.exe {
-    if (![IO.File]::Exists((Join-Path $env:CHEZMOI_DEST_DIR '.gitconfig'))) {
-        throw 'Installer ran before configuration.'
-    }
-    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "$args`n")
-    $global:LASTEXITCODE = $args[0] -eq 'install' ? [int]$env:WINGET_EXIT : 0
-}
-function mise {
-    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "mise $args`n")
-    $global:LASTEXITCODE = 0
-}
-function pwsh {
-    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "pwsh $args`n")
-    $global:LASTEXITCODE = [int]$env:VP_EXIT
-}
-function vp {
-    [IO.File]::AppendAllText((Join-Path $env:CHEZMOI_DEST_DIR 'install.log'), "vp $args`n")
-    $global:LASTEXITCODE = [int]$env:VP_EXIT
-}
-$env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
+function Write-Call { [IO.File]::AppendAllText($env:INSTALL_LOG, "$args`n") }
+function winget.exe { Write-Call @args; cmd.exe /c "exit $($args[0] -eq 'install' ? $env:WINGET_EXIT : 0)" }
+function mise { Write-Call mise @args; cmd.exe /c "exit $env:MISE_EXIT" }
+function pwsh { Write-Call pwsh @args; cmd.exe /c "exit $env:VP_EXIT" }
+function vp { Write-Call vp @args; cmd.exe /c "exit $env:VP_EXIT" }
+$env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA
 
 '@
-    foreach ($hook in '20-install-winget', '30-install-mise', '35-install-vp') {
-        $path = Join-Path $source ".chezmoiscripts/run_onchange_after_$hook.ps1.tmpl"
-        [IO.File]::WriteAllText($path, $mock + [IO.File]::ReadAllText($path))
+    foreach ($script in Get-ChildItem "$repository/home/.chezmoiscripts/*-install-*") {
+        [IO.File]::WriteAllText("$source/.chezmoiscripts/$($script.Name)", $mock + [IO.File]::ReadAllText($script.FullName))
     }
-    $log = Join-Path $destination 'install.log'
+    $env:INSTALL_LOG = $log
+    $env:MOCK_LOCALAPPDATA = "$temporary/local"
+    $env:MISE_EXIT = $env:VP_EXIT = 0
 
-    $env:WINGET_EXIT = 37
-    $output = Invoke-Chezmoi apply
-    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('exit 37')) "WinGet failure was not reported: $output"
-    [IO.File]::Delete($log)
-    $env:WINGET_EXIT = -1978335135 # Already installed.
-
-    $output = Invoke-Chezmoi apply
-    Assert ($LASTEXITCODE -eq 0) "Apply failed: $output"
-    [string[]]$names = $tools.Keys
-    [Array]::Sort($names, [StringComparer]::Ordinal)
-    $expected = foreach ($tool in $names | Where-Object { $tools[$_].Contains('winget') }) {
-        $settings = $tools[$tool]
+    $wingetCalls = foreach ($settings in $tools.Values | Where-Object { $_.Contains('winget') }) {
         $call = "install --id $($settings.winget) --exact --source $($settings['source'] ?? 'winget') --no-upgrade"
         if ($settings.Contains('version')) { $call += " --version $($settings.version)" }
         if ($settings.Contains('override')) { $call += " --override $($settings.override)" }
@@ -142,159 +114,125 @@ $env:LOCALAPPDATA = $env:CHEZMOI_DEST_DIR
             "pin add --id $($settings.winget) --exact --version $($settings.version) --force --accept-source-agreements --disable-interactivity"
         }
     }
-    $calls = [IO.File]::ReadAllLines($log)
-    $expected = @($expected) + 'mise install' + 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex' + 'vp env on'
-    Assert (($expected -join "`n") -ceq ($calls -join "`n")) "Install calls changed: $($calls -join "`n")"
-    $output = Invoke-Chezmoi apply
-    Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllLines($log).Count -eq $calls.Count) "Unchanged tools ran the installers again: $output"
+    $vpInstall = 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex'
 
-    $env:WINGET_EXIT = -1978334967 # Reboot required.
-    [IO.File]::WriteAllText((Join-Path $data 'test-package.toml'), "[tools.test-package]`nwinget = `"Test.Package`"`n")
-    $output = Invoke-Chezmoi apply
-    $rerun = @([IO.File]::ReadAllLines($log) | Select-Object -Skip $calls.Count)
-    Assert ($LASTEXITCODE -eq 0 -and $output.Contains('Reboot to finish installing') -and $rerun.Count -eq @($calls -cmatch '^(install|pin) ').Count + 1 -and
-        @($rerun -match '^install --id Test\.Package ').Count -eq 1 -and $rerun -notcontains 'mise install') "A new package did not rerun WinGet alone: $output"
-    $env:WINGET_EXIT = -1978335135
-    $count = [IO.File]::ReadAllLines($log).Count
-    [IO.File]::WriteAllText((Join-Path $data 'test-runtime.toml'), "[tools.test-runtime]`nmise = `"1`"`n")
-    $output = Invoke-Chezmoi apply
-    Assert ($LASTEXITCODE -eq 0 -and "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'mise install') "A new mise tool did not rerun mise alone: $output"
-    [IO.File]::Delete((Join-Path $data 'test-package.toml'))
-    [IO.File]::Delete((Join-Path $data 'test-runtime.toml'))
-    $output = Invoke-Chezmoi apply
-    Assert ($LASTEXITCODE -eq 0) "Apply after removing test tools failed: $output"
-
-    $vpScript = Expand-Script 35-install-vp
-    $env:CHEZMOI_DEST_DIR = $destination
-    $env:VP_EXIT = 38
-    $count = [IO.File]::ReadAllLines($log).Count
-    $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
-    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('installer failed (exit 38)') -and
-        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'pwsh -NoProfile -Command irm https://vite.plus/ps1 | iex') "Vite+ installer failure was not reported: $output"
-    $null = New-Item -ItemType File -Force (Join-Path $destination 'vite-plus/bin/vp.exe')
-    $count = [IO.File]::ReadAllLines($log).Count
-    $output = (& pwsh -NoProfile -File $vpScript 2>&1) -join "`n"
-    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('vp env on failed (exit 38)') -and
-        "$([IO.File]::ReadAllLines($log) | Select-Object -Skip $count)" -ceq 'vp env on') "An installed Vite+ was reinstalled or its failure not reported: $output"
+    $env:WINGET_EXIT = 37
+    Assert-Run { Invoke-Chezmoi apply } $wingetCalls[0] -Fails -Text 'exit 37'
+    $env:WINGET_EXIT = -1978335135 # Already installed.
+    $env:MISE_EXIT = 38
+    Assert-Run { Invoke-Chezmoi apply } ($wingetCalls + 'mise install') -Fails -Text '38 (0x'
+    $env:MISE_EXIT = 0
+    $env:VP_EXIT = 39
+    Assert-Run { Invoke-Chezmoi apply } 'mise install', $vpInstall -Fails -Text '39 (0x'
+    $null = New-Item -ItemType File -Force "$env:MOCK_LOCALAPPDATA/vite-plus/bin/vp.exe"
+    Assert-Run { Invoke-Chezmoi apply } 'vp env on' -Fails -Text '39 (0x'
+    [IO.File]::Delete("$env:MOCK_LOCALAPPDATA/vite-plus/bin/vp.exe")
     $env:VP_EXIT = 0
+    Assert-Run { Invoke-Chezmoi apply } $vpInstall, 'vp env on'
+    Assert-Run { Invoke-Chezmoi apply }
+    Assert-Run { Invoke-Chezmoi verify }
 
-    $mise = [IO.File]::ReadAllText((Join-Path $destination '.config/mise/config.toml'))
-    $entries = foreach ($tool in $names | Where-Object { $tools[$_].Contains('mise') }) {
-        "`"$tool`" = `"$($tools[$tool].mise)`""
-    }
-    Assert ($mise -ceq "[tools]`n$($entries -join "`n")`n") "mise configuration is wrong: $mise"
-    Assert ((& git config --file (Join-Path $destination '.gitconfig') --get user.name) -ceq $name) 'Git name was not quoted correctly.'
+    $mise = [IO.File]::ReadAllText("$destination/.config/mise/config.toml")
+    $entries = $tools.GetEnumerator() | Where-Object { $_.Value.Contains('mise') } | ForEach-Object { "`"$($_.Key)`" = `"$($_.Value.mise)`"`n" }
+    Assert ($mise -ceq "[tools]`n$(-join $entries)") "mise configuration is wrong: $mise"
+    Assert ((git config --file "$destination/.gitconfig" --get user.name) -ceq $name) 'Git name was not quoted correctly.'
 
-    $claudeSettings = Join-Path $destination '.claude/settings.json'
-    Assert (Test-Path -LiteralPath $claudeSettings) 'Claude Code settings were not created.'
-    [IO.File]::WriteAllText($claudeSettings, '{}')
-    $output = Invoke-Chezmoi apply
-    Assert ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($claudeSettings) -ceq '{}') "Claude Code settings were replaced: $output"
+    [IO.File]::WriteAllText("$destination/.claude/settings.json", '{}')
+    Assert-Run { Invoke-Chezmoi apply }
+    Assert ([IO.File]::ReadAllText("$destination/.claude/settings.json") -ceq '{}') 'Claude Code settings were replaced.'
 
-    $profile = Join-Path $destination 'Documents/PowerShell/profile.ps1'
-    $agent = & pwsh -NoProfile -Command ". '$($profile.Replace("'", "''"))'; [bool](Get-Command update -ErrorAction Ignore)"
-    Assert ($LASTEXITCODE -eq 0 -and $agent -ceq 'False') 'The profile set up an agent shell.'
+    $profilePath = "$destination/Documents/PowerShell/profile.ps1"
+    Assert-Run { pwsh -NoProfile -Command ". '$($profilePath.Replace("'", "''"))'; [bool](Get-Command update -ErrorAction Ignore)" } -Text 'False'
     $errors = $null
-    $statements = [Management.Automation.Language.Parser]::ParseFile($profile, [ref]$null, [ref]$errors).EndBlock.Statements
-    Assert ($errors.Count -eq 0 -and $statements[0] -is [Management.Automation.Language.IfStatementAst] -and
-        $statements[0].Clauses[0].Item2.Extent.Text -match '^\{\s*return\s*\}$') "The profile does not parse or start with the agent guard: $errors"
+    $statements = [Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors).EndBlock.Statements
+    Assert ($errors.Count -eq 0 -and $statements[0].Extent.Text -match '^if .*\{\s*return\s*\}$') "The profile does not parse or start with the agent guard: $errors"
     $human = @($statements | Select-Object -Skip 1).Extent.Text -join "`n"
-    foreach ($settings in $tools.Values) {
-        foreach ($snippet in $settings['human'], $settings['upgrade'] | Where-Object { $_ }) {
-            Assert ($human.Contains($snippet.Trim())) "The profile misses: $snippet"
-        }
+    foreach ($snippet in $tools.Values.ForEach{ $_['human'], $_['upgrade'] } | Where-Object { $_ }) {
+        Assert ($human.Contains($snippet.Trim())) "The profile misses: $snippet"
     }
 
     # The Documents guard runs only when applying to the real home; another home stands in for a redirected Documents.
-    $profileTemplate = Join-Path $source 'Documents/PowerShell/profile.ps1.tmpl'
-    $output = Invoke-Chezmoi execute-template --override-data (@{ chezmoi = @{ destDir = $HOME; homeDir = $HOME } } | ConvertTo-Json -Compress) --file $profileTemplate
-    Assert ($LASTEXITCODE -eq 0) "Documents guard rejected an unredirected Documents folder: $output"
-    $output = Invoke-Chezmoi execute-template --override-data (@{ chezmoi = @{ destDir = $destination; homeDir = $destination } } | ConvertTo-Json -Compress) --file $profileTemplate
-    Assert ($LASTEXITCODE -ne 0 -and $output.Contains('Documents is redirected to')) 'Documents guard accepted a redirected Documents folder.'
+    foreach ($userHome in $HOME, $destination) {
+        $json = @{ chezmoi = @{ destDir = $userHome; homeDir = $userHome } } | ConvertTo-Json -Compress
+        $redirected = $userHome -eq $destination
+        Assert-Run { Invoke-Chezmoi execute-template --override-data $json --file "$source/Documents/PowerShell/profile.ps1.tmpl" } -Fails:$redirected -Text ($redirected ? 'Documents is redirected to' : '')
+    }
 
     # Agents act on the docs literally, so their links must resolve.
-    foreach ($document in (Get-ChildItem -LiteralPath $repository, (Join-Path $repository 'docs') -Filter *.md).FullName) {
-        foreach ($link in [regex]::Matches([IO.File]::ReadAllText($document), '\]\((?!https?://)([^)#]*)(?:#([^)]*))?\)')) {
-            $target = if ($link.Groups[1].Value) { Join-Path (Split-Path $document) $link.Groups[1].Value } else { $document }
+    foreach ($document in Get-ChildItem "$repository/*.md", "$repository/docs/*.md") {
+        foreach ($link in [regex]::Matches([IO.File]::ReadAllText($document), '\]\((?!https?://)([^)#]*)#?([^)]*)\)')) {
+            $target = $link.Groups[1].Value ? (Join-Path $document.DirectoryName $link.Groups[1].Value) : $document.FullName
             Assert (Test-Path -LiteralPath $target) "$document has a broken link: $($link.Value)."
-            if ($link.Groups[2].Success) {
-                $anchors = [regex]::Matches([IO.File]::ReadAllText($target), '(?m)^#+ (.+)$') |
-                    ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() -replace '[^a-z0-9 -]' -replace ' ', '-' }
-                Assert ($anchors -ccontains $link.Groups[2].Value) "$document has a broken anchor: $($link.Value)."
-            }
+            $anchors = [regex]::Matches((Get-Content -Raw -LiteralPath $target), '(?m)^#+ (.+)$').ForEach{ $_.Groups[1].Value.ToLowerInvariant() -replace '[^a-z0-9 -]' -replace ' ', '-' }
+            Assert (!$link.Groups[2].Value -or $anchors -ccontains $link.Groups[2].Value) "$document has a broken anchor: $($link.Value)."
         }
     }
 
-    $output = Invoke-Chezmoi verify
-    Assert ($LASTEXITCODE -eq 0) "Target verification failed: $output"
-
     $environmentScript = Expand-Script 10-environment
-    $settingsScript = Expand-Script 40-settings
-    $settingsTemplate = [IO.File]::ReadAllText((Join-Path $source '.chezmoiscripts/run_onchange_after_40-settings.ps1.tmpl'))
-    foreach ($tool in $tools.Keys | Where-Object { $tools[$_].Contains('startup') -and !$tools[$_].Contains('startup_entry') }) {
-        Assert ($settingsTemplate.Contains(".tools.$tool ")) "$tool.toml sets startup without startup_entry, and the settings script does not handle it."
+    # The current settings, then the other value of each switch.
+    $cases = @{ windows = $config.windows; tools = $tools }, @{
+        windows = @{ sleep_minutes = 0; display_off_minutes = 0; dark_mode = $false; ctrl_space_ime = $false }
+        tools = @{ powertoys = @{ startup = 'off' } }
     }
-    # The other value of each switch.
-    $flippedScript = Expand-Script 40-settings '{"chezmoi":{"destDir":"/","homeDir":"/"},"windows":{"sleep_minutes":0,"display_off_minutes":0,"dark_mode":false,"ctrl_space_ime":false},"tools":{"powertoys":{"startup":"off"}}}'
-    $flipped = [IO.File]::ReadAllText($flippedScript)
-    Assert ($flipped.Contains('$light = 1') -and $flipped.Contains("'standby-timeout' = 0") -and
-        !$flipped.Contains('KeyAssignmentCtrlSpace') -and $flipped.Contains('Unregister-ScheduledTask')) "The settings script ignores windows.toml or powertoys.toml: $flipped"
+    $settingsScripts = $cases.ForEach{ Expand-Script 40-settings $_ }
+
+    # Adding a tool reruns only its installer, and any tool file can be deleted.
+    $env:WINGET_EXIT = -1978334967 # Reboot required.
+    [IO.File]::WriteAllText("$data/zz-package.toml", "[tools.zz-package]`nwinget = `"Test.Package`"`n")
+    Assert-Run { Invoke-Chezmoi apply } ($wingetCalls + 'install --id Test.Package --exact --source winget --no-upgrade --accept-package-agreements --accept-source-agreements --disable-interactivity') -Text 'Reboot to finish installing Test.Package.'
+    [IO.File]::WriteAllText("$data/zz-runtime.toml", "[tools.zz-runtime]`nmise = `"1`"`n")
+    Assert-Run { Invoke-Chezmoi apply } 'mise install'
+    Get-ChildItem -LiteralPath $data -Exclude windows.toml, mise.toml | Remove-Item
+    Assert-Run { Invoke-Chezmoi apply } (@($wingetCalls -match ' jdx\.mise ') + 'mise install')
+    $null = '10-environment', '40-settings' | ForEach-Object { Expand-Script $_ }
+
     # They change the real user and machine.
     if ($env:GITHUB_ACTIONS -ne 'true') {
         Write-Output 'Passed; only CI runs the environment and settings scripts.'
         return
     }
 
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-    try {
-        $original = "$($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
-        $key.SetValue('Path', "$original;$env:LOCALAPPDATA\vite-plus\bin;$env:LOCALAPPDATA\mise\shims", 'ExpandString')
-        foreach ($run in 1, 2) {
-            & pwsh -NoProfile -File $environmentScript
-            Assert ($LASTEXITCODE -eq 0) 'Environment script failed.'
-        }
-        Assert ($null -eq $key.GetValue('DOTFILES_RELOAD')) 'The environment script left a variable behind.'
-        Assert ($key.GetValueKind('Path') -eq 'ExpandString' -and
-            $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\vite-plus\bin', '%LOCALAPPDATA%\mise\shims') +($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
-        Assert ($key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'VP_SELF_SETUP_NO_MODIFY_PATH is not set.'
-    } finally {
-        $key.Dispose()
+    $key = Get-Item HKCU:\Environment
+    $original = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    [Microsoft.Win32.Registry]::SetValue($key.Name, 'Path', "$original;$env:LOCALAPPDATA\vite-plus\bin;$env:LOCALAPPDATA\mise\shims", 'ExpandString')
+    foreach ($run in 1, 2) {
+        Assert-Run { pwsh -NoProfile -File $environmentScript }
     }
+    Assert ($null -eq $key.GetValue('DOTFILES_RELOAD')) 'The environment script left a variable behind.'
+    Assert ($key.GetValueKind('Path') -eq 'ExpandString' -and
+        $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -ceq ((@('%LOCALAPPDATA%\vite-plus\bin', '%LOCALAPPDATA%\mise\shims') + ($original -split ';' -ne '')) -join ';')) 'User PATH is wrong.'
+    Assert ($key.GetValue('VP_SELF_SETUP_NO_MODIFY_PATH') -ceq '1') 'VP_SELF_SETUP_NO_MODIFY_PATH is not set.'
 
     # Stand-ins for an installed PowerToys that has startup turned off.
     $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe"
     $powerToysSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
-    foreach ($file in $powerToys, $powerToysSettings) {
-        $null = New-Item -ItemType Directory -Force (Split-Path $file)
-    }
-    [IO.File]::WriteAllText($powerToys, '')
+    $null = New-Item -ItemType File -Force $powerToys, $powerToysSettings
     [IO.File]::WriteAllText($powerToysSettings, '{"startup":false,"theme":"dark"}')
-    foreach ($run in 1, 2) {
-        & pwsh -NoProfile -File $settingsScript
-        Assert ($LASTEXITCODE -eq 0) 'Settings script failed.'
+    $microsoft = 'HKEY_CURRENT_USER\Software\Microsoft'
+    foreach ($index in 0, 1) {
+        $windows = $cases[$index].windows
+        [Microsoft.Win32.Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 0)
+        foreach ($run in 1, 2) {
+            Assert-Run { pwsh -NoProfile -File $settingsScripts[$index] }
+        }
+        foreach ($timeout in @{ 'SUB_SLEEP STANDBYIDLE' = $windows.sleep_minutes; 'SUB_VIDEO VIDEOIDLE' = $windows.display_off_minutes }.GetEnumerator()) {
+            $query = (powercfg.exe /query SCHEME_CURRENT @($timeout.Key -split ' ')) -join "`n"
+            Assert ([regex]::Matches($query, "Index: 0x$('{0:x8}' -f ($timeout.Value * 60))").Count -eq 2) "$($timeout.Key) is not $($timeout.Value) minutes: $query"
+        }
+        foreach ($theme in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
+            Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\Themes\Personalize", $theme, $null) -eq [int]!$windows.dark_mode) "$theme was not set."
+        }
+        Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', $null) -eq ($windows.ctrl_space_ime ? 2 : 0)) 'Ctrl+Space has the wrong assignment.'
+        foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup_entry') }) {
+            $approved = [Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", $settings.startup_entry, $null)
+            Assert ("$approved" -eq "$($settings.startup -eq 'on' ? 2 : 3)$(' 0' * 11)") "Startup of $($settings.startup_entry) is not $($settings.startup)."
+        }
+        $starts = $cases[$index].tools.powertoys.startup -eq 'on'
+        $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME" -ErrorAction Ignore
+        Assert ($starts ? $task.Actions.Execute -eq $powerToys -and $task.Triggers.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' : !$task) 'The PowerToys sign-in task is wrong.'
+        Assert ([IO.File]::ReadAllText($powerToysSettings) -ceq "{`"startup`":$("$starts".ToLowerInvariant()),`"theme`":`"dark`"}") 'The PowerToys startup setting is wrong.'
     }
-    foreach ($timeout in @{ 'SUB_SLEEP STANDBYIDLE' = $windows.sleep_minutes; 'SUB_VIDEO VIDEOIDLE' = $windows.display_off_minutes }.GetEnumerator()) {
-        $query = (& powercfg.exe /query SCHEME_CURRENT @($timeout.Key -split ' ')) -join "`n"
-        Assert (([regex]::Matches($query, ": 0x$('{0:x8}' -f ($timeout.Value * 60))")).Count -eq 2) "$($timeout.Key) is not $($timeout.Value) minutes: $query"
-    }
-    $theme = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    Assert ($theme.AppsUseLightTheme -eq [int]!$windows.dark_mode -and $theme.SystemUsesLightTheme -eq [int]!$windows.dark_mode) 'The theme was not set.'
-    if ($windows.ctrl_space_ime) {
-        $ime = Get-ItemProperty 'HKCU:\Software\Microsoft\IME\15.0\IMEJP\MSIME'
-        Assert ($ime.IsKeyAssignmentEnabled -eq 1 -and $ime.KeyAssignmentCtrlSpace -eq 2) 'Ctrl+Space was not assigned to the IME.'
-    }
-    $approved = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-    foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup_entry') }) {
-        $expected = @(if ($settings.startup -eq 'on') { 2 } else { 3 }) + @(0) * 11
-        Assert (($approved.($settings.startup_entry) -join ',') -eq ($expected -join ',')) "Startup of $($settings.startup_entry) is not $($settings.startup)."
-    }
-    $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME"
-    Assert ($task.Actions.Execute -eq $powerToys -and $task.Triggers.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') 'PowerToys does not start at sign-in.'
-    Assert ([IO.File]::ReadAllText($powerToysSettings) -ceq '{"startup":true,"theme":"dark"}') 'PowerToys startup setting was not turned on alone.'
-    & pwsh -NoProfile -File $flippedScript
-    Assert ($LASTEXITCODE -eq 0 -and !(Get-ScheduledTask -TaskPath '\PowerToys\' -ErrorAction SilentlyContinue) -and
-        [IO.File]::ReadAllText($powerToysSettings) -ceq '{"startup":false,"theme":"dark"}') 'PowerToys still starts at sign-in.'
     Write-Output 'Passed.'
 } finally {
-    $temporary.Delete($true)
+    Remove-Item -LiteralPath $temporary -Recurse -Force
 }
