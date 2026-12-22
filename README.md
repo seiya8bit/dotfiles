@@ -2,6 +2,8 @@
 
 Windows 11 x64 dotfiles. Agents: start at [AGENTS.md](AGENTS.md).
 
+In the Claude desktop app, agents run `chezmoi apply`, installs and upgrades in the Terminal panel. The app redirects some AppData writes from its other shells to a private copy that other programs cannot see.
+
 ## Setup
 
 1. **Person:** finish Windows Update, enable CPU virtualization, and run [AMD Auto-Detect](https://www.amd.com/en/resources/support-articles/faqs/GPU-131.html) for the Ryzen chipset and Radeon graphics drivers (no Factory Reset).
