@@ -217,7 +217,7 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA
         }
         foreach ($timeout in @{ 'SUB_SLEEP STANDBYIDLE' = $windows.sleep_minutes; 'SUB_VIDEO VIDEOIDLE' = $windows.display_off_minutes }.GetEnumerator()) {
             $query = (powercfg.exe /query SCHEME_CURRENT @($timeout.Key -split ' ')) -join "`n"
-            Assert ([regex]::Matches($query, ": 0x$('{0:x8}' -f ($timeout.Value * 60))").Count -eq 2) "$($timeout.Key) is not $($timeout.Value) minutes: $query"
+            Assert ([regex]::Matches($query, "Index: 0x$('{0:x8}' -f ($timeout.Value * 60))").Count -eq 2) "$($timeout.Key) is not $($timeout.Value) minutes: $query"
         }
         foreach ($theme in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
             Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\Themes\Personalize", $theme, $null) -eq [int]!$windows.dark_mode) "$theme was not set."
