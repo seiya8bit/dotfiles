@@ -1,48 +1,28 @@
 {{ if eq .chezmoi.destDir .chezmoi.homeDir -}}
+using namespace Microsoft.Win32
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 
-{{ $windows := .windows -}}
-$timeouts = @{
-    'standby-timeout' = {{ $windows.sleep_minutes }}
-    'monitor-timeout' = {{ $windows.display_off_minutes }}
-}
-foreach ($timeout in $timeouts.GetEnumerator()) {
-    foreach ($power in 'ac', 'dc') {
-        powercfg.exe /change "$($timeout.Key)-$power" $timeout.Value
-        if ($LASTEXITCODE -ne 0) {
-            throw "powercfg failed to set $($timeout.Key)-$power (exit $LASTEXITCODE)."
-        }
-    }
+foreach ($power in 'ac', 'dc') {
+    powercfg.exe /change "standby-timeout-$power" {{ .windows.sleep_minutes }}
+    powercfg.exe /change "monitor-timeout-$power" {{ .windows.display_off_minutes }}
 }
 
-$light = {{ if $windows.dark_mode }}0{{ else }}1{{ end }}
-$values = @{
-    'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' = @{ AppsUseLightTheme = $light; SystemUsesLightTheme = $light }
-{{- if $windows.ctrl_space_ime }}
-    'Software\Microsoft\IME\15.0\IMEJP\MSIME' = @{ IsKeyAssignmentEnabled = 1; KeyAssignmentCtrlSpace = 2 }
+$microsoft = 'HKEY_CURRENT_USER\Software\Microsoft'
+foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
+    [Registry]::SetValue("$microsoft\Windows\CurrentVersion\Themes\Personalize", $name, {{ ternary 0 1 .windows.dark_mode }}, 'DWord')
+}
+{{- if .windows.ctrl_space_ime }}
+[Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'IsKeyAssignmentEnabled', 1, 'DWord')
+[Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 2, 'DWord')
 {{- end }}
-}
-foreach ($path in $values.Keys) {
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($path)
-    try {
-        foreach ($value in $values[$path].GetEnumerator()) {
-            $key.SetValue($value.Key, $value.Value, 'DWord')
-        }
-    } finally {
-        $key.Dispose()
-    }
-}
 
 # The switch in Settings > Apps > Startup for each tool's HKCU Run entry: 2 runs it at sign-in, 3 skips it.
-$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run')
-try {
-{{- range $tool := .tools }}{{ with (index $tool "startup_entry") }}
-    $key.SetValue('{{ . | replace "'" "''" }}', [byte[]](@({{ if eq (index $tool "startup") "on" }}2{{ else }}3{{ end }}) + @(0) * 11), 'Binary')
+$approved = "$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+{{- range $tool := .tools }}{{ with index $tool "startup_entry" }}
+[Registry]::SetValue($approved, '{{ . | replace "'" "''" }}', [byte[]](@({{ eq $tool.startup "on" | ternary 2 3 }}) + @(0) * 11), 'Binary')
 {{- end }}{{ end }}
-} finally {
-    $key.Dispose()
-}
-{{- with .tools.powertoys }}{{ with .startup }}
+{{- with dig "powertoys" "startup" "" .tools }}
 
 $task = @{ TaskPath = '\PowerToys\'; TaskName = "Autorun for $env:USERNAME" }
 {{- if eq . "on" }}
@@ -65,5 +45,5 @@ if (Test-Path -LiteralPath $powerToysSettings) {
     $json = [IO.File]::ReadAllText($powerToysSettings)
     [IO.File]::WriteAllText($powerToysSettings, ($json -replace '"startup"\s*:\s*(true|false)', '"startup":{{ eq . "on" }}'))
 }
-{{- end }}{{ end }}
+{{- end }}
 {{ end -}}

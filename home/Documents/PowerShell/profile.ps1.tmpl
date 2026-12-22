@@ -9,7 +9,7 @@
 if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $env:CLAUDECODE) {
     return
 }
-{{- range $tool := .tools }}{{ with (index $tool "human") }}
+{{- range .tools }}{{ with index . "human" }}
 {{ . | trim }}
 {{- end }}{{ end }}
 
@@ -17,7 +17,7 @@ function update {
     chezmoi update
     if ($LASTEXITCODE -eq 0) {
         winget upgrade --all --accept-package-agreements --accept-source-agreements
-{{- range $tool := .tools }}{{ with (index $tool "upgrade") }}
+{{- range .tools }}{{ with index . "upgrade" }}
         {{ . }}
 {{- end }}{{ end }}
     }

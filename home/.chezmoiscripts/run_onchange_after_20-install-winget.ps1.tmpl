@@ -21,8 +21,8 @@ function Install-Package {
         }
     }
 }
-{{ range $tool := .tools }}{{ with (index $tool "winget") }}
-Install-Package -Id '{{ . }}' -Source '{{ (index $tool "source") | default "winget" }}'
-{{- with (index $tool "version") }} -Version '{{ . }}'{{ end }}
-{{- with (index $tool "override") }} -Override '{{ . | replace "'" "''" }}'{{ end }}
+{{ range $tool := .tools }}{{ with index $tool "winget" }}
+Install-Package -Id '{{ . }}' -Source '{{ dig "source" "winget" $tool }}'
+{{- with index $tool "version" }} -Version '{{ . }}'{{ end }}
+{{- with index $tool "override" }} -Override '{{ . | replace "'" "''" }}'{{ end }}
 {{- end }}{{ end }}
