@@ -76,7 +76,7 @@ try {
     $settingNames = [regex]::Matches([IO.File]::ReadAllText("$repository/README.md"), '(?m)^\| `([a-z_]+)` \|').ForEach{ $_.Groups[1].Value }
     $scripts = Get-Content -Raw "$repository/home/.chezmoiscripts/*"
     $patterns = @{ source = '^(winget|msstore)$'; startup = '^(on|off)$' }
-    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; backend = 'mise'; startup_entry = 'startup' }
+    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; backend = 'mise'; shortcut = 'mise'; startup_entry = 'startup' }
     foreach ($tool in $tools.GetEnumerator()) {
         $settings = $tool.Value
         $scripted = "$scripts".Contains("`"$($tool.Key)`"")
@@ -96,6 +96,7 @@ function mise { Write-Call mise @args; cmd.exe /c "exit $env:MISE_EXIT" }
 function pwsh { Write-Call pwsh @args; cmd.exe /c "exit $env:VP_EXIT" }
 function vp { Write-Call vp @args; cmd.exe /c "exit $env:VP_EXIT" }
 $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA
+$env:APPDATA = $env:MOCK_APPDATA
 
 '@
     foreach ($script in Get-ChildItem "$repository/home/.chezmoiscripts/*-install-*") {
@@ -103,6 +104,9 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA
     }
     $env:INSTALL_LOG = $log
     $env:MOCK_LOCALAPPDATA = "$temporary/local"
+    $env:MOCK_APPDATA = "$temporary/roaming"
+    $programs = "$env:MOCK_APPDATA/Microsoft/Windows/Start Menu/Programs"
+    $null = [IO.Directory]::CreateDirectory($programs)
     $env:MISE_EXIT = $env:VP_EXIT = 0
 
     $wingetCalls = foreach ($settings in $tools.Values | Where-Object { $_.Contains('winget') }) {
@@ -135,6 +139,12 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA
     $mise = [IO.File]::ReadAllText("$destination/.config/mise/config.toml")
     $entries = $tools.GetEnumerator() | Where-Object { $_.Value.Contains('mise') } | ForEach-Object { "`"$($_.Value['backend'] ?? $_.Key)`" = `"$($_.Value.mise)`"`n" }
     Assert ($mise -ceq "[tools]`n$(-join $entries)") "mise configuration is wrong: $mise"
+    foreach ($settings in $tools.Values | Where-Object { $_.Contains('shortcut') }) {
+        $link = "$programs/$([IO.Path]::GetFileNameWithoutExtension($settings.shortcut)).lnk"
+        Assert (Test-Path -LiteralPath $link) "$link is missing."
+        $linked = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+        Assert ($linked.EndsWith("\local\mise\installs\$($settings.shortcut)")) "$link opens $linked."
+    }
     Assert ((git config --file "$destination/.gitconfig" --get user.name) -ceq $name) 'Git name was not quoted correctly.'
 
     [IO.File]::WriteAllText("$destination/.claude/settings.json", '{}')

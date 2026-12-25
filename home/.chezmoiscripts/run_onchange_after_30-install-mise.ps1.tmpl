@@ -5,3 +5,12 @@ $PSNativeCommandUseErrorActionPreference = $true
 # WinGet adds mise to PATH for new processes only.
 $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + $env:PATH
 mise install
+{{- range $tool := .tools }}{{ with index $tool "shortcut" }}
+
+# mise adds nothing to the Start menu, and its shims open a console window.
+$target = "$env:LOCALAPPDATA\mise\installs\{{ . }}"
+$name = [IO.Path]::GetFileNameWithoutExtension($target)
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk")
+$shortcut.TargetPath = $target
+$shortcut.Save()
+{{- end }}{{ end }}

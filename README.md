@@ -47,6 +47,7 @@ A tool needs `winget`, `mise`, or its own script in `home/.chezmoiscripts`.
 | `override` | Installer arguments |
 | `mise` | mise version |
 | `backend` | mise backend and its options, for a tool its registry lacks |
+| `shortcut` | Program to add to the Start menu, as a path in `%LOCALAPPDATA%\mise\installs` |
 | `human` | PowerShell run only in human shells, in file name order |
 | `upgrade` | Command `update` runs after WinGet upgrades |
 | `startup` | `on` or `off` at sign-in, through the Settings > Apps > Startup switch for `startup_entry`, else a handler in the settings script |
