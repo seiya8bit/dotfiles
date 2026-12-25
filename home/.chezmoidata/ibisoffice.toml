@@ -1,0 +1,4 @@
+# Not on WinGet or the Store. Without bin_path, mise puts only a DLL folder on PATH.
+[tools.ibisoffice]
+mise = "latest"
+backend = "github:ibisjp/ibis-office[bin_path=ibisOffice]"

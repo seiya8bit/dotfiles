@@ -76,7 +76,7 @@ try {
     $settingNames = [regex]::Matches([IO.File]::ReadAllText("$repository/README.md"), '(?m)^\| `([a-z_]+)` \|').ForEach{ $_.Groups[1].Value }
     $scripts = Get-Content -Raw "$repository/home/.chezmoiscripts/*"
     $patterns = @{ source = '^(winget|msstore)$'; startup = '^(on|off)$' }
-    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; startup_entry = 'startup' }
+    $requires = @{ source = 'winget'; version = 'winget'; override = 'winget'; backend = 'mise'; startup_entry = 'startup' }
     foreach ($tool in $tools.GetEnumerator()) {
         $settings = $tool.Value
         $scripted = "$scripts".Contains("`"$($tool.Key)`"")
@@ -133,7 +133,7 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA
     Assert-Run { Invoke-Chezmoi verify }
 
     $mise = [IO.File]::ReadAllText("$destination/.config/mise/config.toml")
-    $entries = $tools.GetEnumerator() | Where-Object { $_.Value.Contains('mise') } | ForEach-Object { "`"$($_.Key)`" = `"$($_.Value.mise)`"`n" }
+    $entries = $tools.GetEnumerator() | Where-Object { $_.Value.Contains('mise') } | ForEach-Object { "`"$($_.Value['backend'] ?? $_.Key)`" = `"$($_.Value.mise)`"`n" }
     Assert ($mise -ceq "[tools]`n$(-join $entries)") "mise configuration is wrong: $mise"
     Assert ((git config --file "$destination/.gitconfig" --get user.name) -ceq $name) 'Git name was not quoted correctly.'
 

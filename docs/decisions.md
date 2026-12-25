@@ -26,6 +26,7 @@ Counts come from the user's agent transcripts and PowerShell history, 2026-11-04
 - **`python`:** 1,289 runs, so global through mise.
 - **Vite+ (`vp`):** requested by the user.
 - **Godot:** through mise rather than WinGet, so projects can pin versions in `mise.toml`.
+- **ibisOffice:** requested by the user. A desktop app through mise, because its only Windows release is a zip on GitHub.
 - **`eza`:** `ls` is the most used human command, at 511 of 2,317 PowerShell history lines.
 - **humanizer:** requested by the user for the English docs.
 - **AMD drivers, XPPenTablet:** WinGet has only AMD's cloud edition, no chipset drivers, and nothing from XP-Pen.
