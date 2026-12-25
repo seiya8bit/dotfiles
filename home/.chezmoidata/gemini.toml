@@ -1,2 +1,4 @@
 [tools.gemini]
 winget = "Google.GeminiDesktop"
+startup = "off"
+startup_entry = "Gemini"
