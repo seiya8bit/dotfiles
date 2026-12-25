@@ -2,3 +2,4 @@
 [tools.ibisoffice]
 mise = "latest"
 backend = "github:ibisjp/ibis-office[bin_path=ibisOffice]"
+shortcut = 'github-ibisjp-ibis-office\latest\ibisOffice\ibisOffice.exe'
