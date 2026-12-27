@@ -6,3 +6,9 @@ display_off_minutes = 60
 dark_mode = true
 # Ctrl+Space toggles the Japanese IME; false leaves it as is.
 ctrl_space_ime = true
+# Background Game DVR capture; false stops Win+Alt+R recording.
+game_dvr = false
+# Enhance Pointer Precision; false turns off mouse acceleration after sign-out.
+mouse_acceleration = false
+# Sticky, Filter and Toggle Keys shortcut prompts; false clears only the hotkey flags.
+accessibility_hotkeys = false

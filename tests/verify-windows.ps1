@@ -181,7 +181,15 @@ $env:APPDATA = $env:MOCK_APPDATA
     $environmentScript = Expand-Script 10-environment
     # The current settings, then the other value of each switch.
     $cases = @{ windows = $config.windows; tools = $tools }, @{
-        windows = @{ sleep_minutes = 0; display_off_minutes = 0; dark_mode = $false; ctrl_space_ime = $false }
+        windows = @{
+            sleep_minutes = 0
+            display_off_minutes = 0
+            dark_mode = $false
+            ctrl_space_ime = $false
+            game_dvr = $true
+            mouse_acceleration = $true
+            accessibility_hotkeys = $true
+        }
         tools = @{ powertoys = @{ startup = 'off' } }
     }
     $settingsScripts = $cases.ForEach{ Expand-Script 40-settings $_ }
@@ -222,6 +230,12 @@ $env:APPDATA = $env:MOCK_APPDATA
     foreach ($index in 0, 1) {
         $windows = $cases[$index].windows
         [Microsoft.Win32.Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 0)
+        # Seed a non-hotkey bit on StickyKeys and drop ToggleKeys\Flags before the first case to test bit preservation and the missing-value fallback.
+        [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '511', 'String')
+        [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '126', 'String')
+        if ($index -eq 0) {
+            Remove-ItemProperty -LiteralPath 'HKCU:\Control Panel\Accessibility\ToggleKeys' -Name 'Flags' -ErrorAction Ignore
+        }
         foreach ($run in 1, 2) {
             Assert-Run { pwsh -NoProfile -File $settingsScripts[$index] }
         }
@@ -233,6 +247,16 @@ $env:APPDATA = $env:MOCK_APPDATA
             Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\Themes\Personalize", $theme, $null) -eq [int]!$windows.dark_mode) "$theme was not set."
         }
         Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', $null) -eq ($windows.ctrl_space_ime ? 2 : 0)) 'Ctrl+Space has the wrong assignment.'
+        Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', $null) -eq [int]$windows.game_dvr) 'GameDVR_Enabled was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', $null) -eq [int]$windows.game_dvr) 'AppCaptureEnabled was not set.'
+        $expectedMouse = $windows.mouse_acceleration ? @{ MouseSpeed = '1'; MouseThreshold1 = '6'; MouseThreshold2 = '10' } : @{ MouseSpeed = '0'; MouseThreshold1 = '0'; MouseThreshold2 = '0' }
+        foreach ($entry in $expectedMouse.GetEnumerator()) {
+            Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Control Panel\Mouse', $entry.Key, $null) -ceq $entry.Value) "$($entry.Key) was not set."
+        }
+        $expectedFlags = $windows.accessibility_hotkeys ? @{ StickyKeys = '511'; 'Keyboard Response' = '126'; ToggleKeys = '62' } : @{ StickyKeys = '507'; 'Keyboard Response' = '122'; ToggleKeys = '58' }
+        foreach ($entry in $expectedFlags.GetEnumerator()) {
+            Assert ([Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\Control Panel\Accessibility\$($entry.Key)", 'Flags', $null) -ceq $entry.Value) "$($entry.Key) Flags was not set."
+        }
         foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup_entry') }) {
             $approved = [Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", $settings.startup_entry, $null)
             Assert ("$approved" -eq "$($settings.startup -eq 'on' ? 2 : 3)$(' 0' * 11)") "Startup of $($settings.startup_entry) is not $($settings.startup)."

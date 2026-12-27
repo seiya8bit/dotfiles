@@ -17,6 +17,30 @@ foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
 [Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 2, 'DWord')
 {{- end }}
 
+[Registry]::SetValue('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', {{ ternary 1 0 .windows.game_dvr }}, 'DWord')
+[Registry]::SetValue("$microsoft\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', {{ ternary 1 0 .windows.game_dvr }}, 'DWord')
+
+$mouse = 'HKEY_CURRENT_USER\Control Panel\Mouse'
+[Registry]::SetValue($mouse, 'MouseSpeed', '{{ ternary "1" "0" .windows.mouse_acceleration }}', 'String')
+[Registry]::SetValue($mouse, 'MouseThreshold1', '{{ ternary "6" "0" .windows.mouse_acceleration }}', 'String')
+[Registry]::SetValue($mouse, 'MouseThreshold2', '{{ ternary "10" "0" .windows.mouse_acceleration }}', 'String')
+
+# Bit 0x4 (*_HOTKEYACTIVE) controls each shortcut prompt; keep every other flag.
+foreach ($entry in @(
+    @{ Key = 'StickyKeys'; Default = 510 }
+    @{ Key = 'Keyboard Response'; Default = 126 }
+    @{ Key = 'ToggleKeys'; Default = 62 }
+)) {
+    $path = "HKEY_CURRENT_USER\Control Panel\Accessibility\$($entry.Key)"
+    $raw = [Registry]::GetValue($path, 'Flags', $null)
+    $flags = 0
+    if ($null -eq $raw -or ![int]::TryParse("$raw", [ref]$flags)) {
+        $flags = $entry.Default
+    }
+    $flags = {{ if .windows.accessibility_hotkeys }}$flags -bor 4{{ else }}$flags -band -bnot 4{{ end }}
+    [Registry]::SetValue($path, 'Flags', "$flags", 'String')
+}
+
 # The switch in Settings > Apps > Startup for each tool's HKCU Run entry: 2 runs it at sign-in, 3 skips it.
 $approved = "$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 {{- range $tool := .tools }}{{ with index $tool "startup_entry" }}
