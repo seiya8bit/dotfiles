@@ -48,7 +48,7 @@ $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedi
 [Registry]::SetValue("$mm\Tasks\Games", 'Scheduling Category', '{{ ternary "High" "Medium" .windows.game_scheduling }}', 'String')
 
 if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -ErrorAction Ignore) {
-    $doResult = Invoke-CimMethod -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -MethodName SetDownloadMode -Arguments @{ downloadMode = [uint32]{{ ternary 1 0 .windows.delivery_optimization_p2p }} }
+    $doResult = Invoke-CimMethod -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -MethodName SetDownloadMode -Arguments @{ downloadMode = [byte]{{ ternary 1 0 .windows.delivery_optimization_p2p }} }
     if ($doResult.ReturnValue -ne 0) {
         throw "Delivery Optimization SetDownloadMode failed (exit $($doResult.ReturnValue))."
     }
