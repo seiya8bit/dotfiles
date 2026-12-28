@@ -8,7 +8,7 @@ dark_mode = true
 ctrl_space_ime = true
 # Background Game DVR capture; false stops Win+Alt+R recording.
 game_dvr = false
-# Sticky, Filter and Toggle Keys shortcut prompts; false clears only the hotkey flags after sign-out.
+# Sticky, Filter and Toggle Keys shortcut prompts; false clears only the hotkey flags (takes effect after sign-out).
 accessibility_hotkeys = false
 # Taskbar Widgets, Copilot button and Search Highlights; false hides them while keeping the Start menu and app search.
 widgets_and_copilot = false
@@ -16,15 +16,15 @@ widgets_and_copilot = false
 suggestions_and_ads = false
 
 # Elevated system settings (applied by 45-system through UAC only when changed).
-# On AC power of the active scheme, disable PCIe ASPM, USB Selective Suspend and Disk Idle; leaves battery (DC) unchanged.
+# Disable PCIe ASPM, USB Selective Suspend and Disk Idle on AC of the active scheme; false restores defaults and battery (DC) stays unchanged.
 ac_power_tuning = true
-# Prioritize games in MMCSS (SystemResponsiveness, NetworkThrottlingIndex, Games Priority and Scheduling Category).
+# Prioritize games in MMCSS (SystemResponsiveness, NetworkThrottlingIndex, Games Priority and Scheduling Category); false restores defaults.
 game_scheduling = true
-# Peer-to-peer Windows Update uploads; false keeps normal Windows Update downloads.
+# Peer-to-peer Windows Update sharing; false downloads only from Microsoft.
 delivery_optimization_p2p = false
 # NTFS last-access timestamp updates on file reads; false disables them.
 ntfs_last_access = false
-# Power-saving features (Green Ethernet, Power Saving Mode, GigaLite) on physical Realtek NICs; skipped when absent.
+# Power-saving features (Green Ethernet, Power Saving Mode, GigaLite) on up physical Realtek NICs; skipped when absent.
 realtek_power_saving = false
 # MapsBroker and RetailDemo background services; false disables them when present.
 unused_services = false

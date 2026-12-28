@@ -208,6 +208,8 @@ $env:APPDATA = $env:MOCK_APPDATA
     }
     $settingsScripts = $cases.ForEach{ Expand-Script 40-settings $_ }
     $systemScripts = $cases.ForEach{ Expand-Script 45-system $_ }
+    $emptySystemText = [IO.File]::ReadAllText($systemScripts[1])
+    Assert (!$emptySystemText.Contains('Remove-AppxPackage') -and !$emptySystemText.Contains('Remove-AppxProvisionedPackage')) 'Empty remove_bloat_apps should omit Appx removal.'
 
     # Adding a tool reruns only its installer, and any tool file can be deleted.
     $env:WINGET_EXIT = -1978334967 # Reboot required.
@@ -242,13 +244,23 @@ $env:APPDATA = $env:MOCK_APPDATA
     $null = New-Item -ItemType File -Force $powerToys, $powerToysSettings
     [IO.File]::WriteAllText($powerToysSettings, '{"startup":false,"theme":"dark"}')
     $microsoft = 'HKEY_CURRENT_USER\Software\Microsoft'
+    $acPowerKeys = @(
+        '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5'
+        '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+        '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e'
+    )
+    $initialDc = @{}
+    foreach ($powerKey in $acPowerKeys) {
+        $query = (powercfg.exe /query SCHEME_CURRENT @($powerKey -split ' ')) -join "`n"
+        $initialDc[$powerKey] = [regex]::Match($query, 'Current DC Power Setting Index: (0x[0-9a-fA-F]{8})').Groups[1].Value
+    }
     foreach ($index in 0, 1) {
         $windows = $cases[$index].windows
         [Microsoft.Win32.Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 0)
-        # Seed a non-hotkey bit on StickyKeys and drop ToggleKeys\Flags before the first case to test bit preservation and the missing-value fallback.
-        [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '511', 'String')
-        [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '126', 'String')
+        # Seed a non-hotkey bit on StickyKeys and drop ToggleKeys\Flags once before case 0 so case 1 tests flipping bit 0x4 from 0 back to 1.
         if ($index -eq 0) {
+            [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '511', 'String')
+            [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '126', 'String')
             Remove-ItemProperty -LiteralPath 'HKCU:\Control Panel\Accessibility\ToggleKeys' -Name 'Flags' -ErrorAction Ignore
         }
         foreach ($run in 1, 2) {
@@ -301,20 +313,32 @@ $env:APPDATA = $env:MOCK_APPDATA
         foreach ($entry in $expectedAc.GetEnumerator()) {
             $query = (powercfg.exe /query SCHEME_CURRENT @($entry.Key -split ' ')) -join "`n"
             Assert ($query -match "Current AC Power Setting Index: 0x$('{0:x8}' -f $entry.Value)") "AC power setting $($entry.Key) is wrong: $query"
+            Assert ($query -match "Current DC Power Setting Index: $($initialDc[$entry.Key])") "DC power setting $($entry.Key) changed unexpectedly: $query"
         }
         $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
         Assert ([Microsoft.Win32.Registry]::GetValue($mm, 'SystemResponsiveness', $null) -eq ($windows.game_scheduling ? 10 : 20)) 'SystemResponsiveness was not set.'
         Assert ([Microsoft.Win32.Registry]::GetValue($mm, 'NetworkThrottlingIndex', $null) -eq ($windows.game_scheduling ? -1 : 10)) 'NetworkThrottlingIndex was not set.'
         Assert ([Microsoft.Win32.Registry]::GetValue("$mm\Tasks\Games", 'Priority', $null) -eq ($windows.game_scheduling ? 6 : 2)) 'Games Priority was not set.'
         Assert ([Microsoft.Win32.Registry]::GetValue("$mm\Tasks\Games", 'Scheduling Category', $null) -ceq ($windows.game_scheduling ? 'High' : 'Medium')) 'Games Scheduling Category was not set.'
-        Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config', 'DODownloadMode', $null) -eq [int]$windows.delivery_optimization_p2p) 'DODownloadMode was not set.'
+        if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -ErrorAction Ignore) {
+            $doConfig = Get-CimInstance -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig
+            Assert ($doConfig.DownloadMode -eq [int]$windows.delivery_optimization_p2p) "Delivery Optimization DownloadMode is $($doConfig.DownloadMode), expected $([int]$windows.delivery_optimization_p2p)."
+        }
         $fs = (fsutil.exe behavior query disablelastaccess) -join "`n"
         Assert ($fs -match "DisableLastAccess\s*=\s*$($windows.ntfs_last_access ? 2 : 1)\b") "DisableLastAccess was not set: $fs"
         foreach ($svc in @{ MapsBroker = 2; RetailDemo = 3 }.GetEnumerator()) {
             if (Get-Service -Name $svc.Key -ErrorAction Ignore) {
                 $expectedStart = $windows.unused_services ? $svc.Value : 4
                 Assert ([Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$($svc.Key)", 'Start', $null) -eq $expectedStart) "$($svc.Key) Start was not set."
+                if ($windows.unused_services -and $svc.Key -ceq 'MapsBroker') {
+                    Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\MapsBroker', 'DelayedAutostart', $null) -eq 1) 'MapsBroker DelayedAutostart was not restored.'
+                }
             }
+        }
+        if ($windows.remove_bloat_apps.Count -gt 0) {
+            $remainingAppx = @(Get-AppxPackage -AllUsers | Where-Object { $_.Name -in $windows.remove_bloat_apps })
+            $remainingProv = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -in $windows.remove_bloat_apps })
+            Assert ($remainingAppx.Count -eq 0 -and $remainingProv.Count -eq 0) 'Bloat apps remained after 45-system.'
         }
     }
     Write-Output 'Passed.'
