@@ -20,11 +20,6 @@ foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
 [Registry]::SetValue('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', {{ ternary 1 0 .windows.game_dvr }}, 'DWord')
 [Registry]::SetValue("$microsoft\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', {{ ternary 1 0 .windows.game_dvr }}, 'DWord')
 
-$mouse = 'HKEY_CURRENT_USER\Control Panel\Mouse'
-[Registry]::SetValue($mouse, 'MouseSpeed', '{{ ternary "1" "0" .windows.mouse_acceleration }}', 'String')
-[Registry]::SetValue($mouse, 'MouseThreshold1', '{{ ternary "6" "0" .windows.mouse_acceleration }}', 'String')
-[Registry]::SetValue($mouse, 'MouseThreshold2', '{{ ternary "10" "0" .windows.mouse_acceleration }}', 'String')
-
 # Bit 0x4 (*_HOTKEYACTIVE) controls each shortcut prompt; keep every other flag.
 foreach ($entry in @(
     @{ Key = 'StickyKeys'; Default = 510 }
@@ -40,6 +35,21 @@ foreach ($entry in @(
     $flags = {{ if .windows.accessibility_hotkeys }}$flags -bor 4{{ else }}$flags -band -bnot 4{{ end }}
     [Registry]::SetValue($path, 'Flags', "$flags", 'String')
 }
+
+$explorer = "$microsoft\Windows\CurrentVersion\Explorer\Advanced"
+foreach ($name in 'TaskbarDa', 'ShowCopilotButton') {
+    [Registry]::SetValue($explorer, $name, {{ ternary 1 0 .windows.widgets_and_copilot }}, 'DWord')
+}
+[Registry]::SetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', {{ ternary 1 0 .windows.widgets_and_copilot }}, 'DWord')
+
+foreach ($name in 'Start_IrisRecommendations', 'ShowSyncProviderNotifications') {
+    [Registry]::SetValue($explorer, $name, {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')
+}
+$content = "$microsoft\Windows\CurrentVersion\ContentDeliveryManager"
+foreach ($name in 'SubscribedContent-338389Enabled', 'SubscribedContent-338393Enabled', 'SubscribedContent-353694Enabled', 'SubscribedContent-353696Enabled', 'SystemPaneSuggestionsEnabled', 'SoftLandingEnabled', 'RotatingLockScreenOverlayEnabled') {
+    [Registry]::SetValue($content, $name, {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')
+}
+[Registry]::SetValue("$microsoft\Windows\CurrentVersion\UserProfileEngagement", 'ScoobeSystemSettingEnabled', {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')
 
 # The switch in Settings > Apps > Startup for each tool's HKCU Run entry: 2 runs it at sign-in, 3 skips it.
 $approved = "$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"

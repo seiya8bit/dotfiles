@@ -69,7 +69,13 @@ try {
         Assert ($file.Name -cmatch '^[a-z0-9]+(-[a-z0-9]+)*\.toml$' -and "$headers" -ceq $table) "$($file.Name) must have a lowercase name and only [$table]."
     }
     foreach ($setting in $config.windows.GetEnumerator()) {
-        $valid = $setting.Key -like '*_minutes' ? ($setting.Value -is [long] -and $setting.Value -ge 0) : ($setting.Value -is [bool])
+        $valid = if ($setting.Key -like '*_minutes') {
+            $setting.Value -is [long] -and $setting.Value -ge 0
+        } elseif ($setting.Key -ceq 'remove_bloat_apps') {
+            $setting.Value -is [object[]] -and @($setting.Value | Where-Object { $_ -isnot [string] -or $_ -cnotmatch '^[A-Za-z0-9._-]+$' }).Count -eq 0
+        } else {
+            $setting.Value -is [bool]
+        }
         Assert $valid "windows.toml has a malformed $($setting.Key)."
     }
     # README's table lists the settings tool files may use.
@@ -187,12 +193,21 @@ $env:APPDATA = $env:MOCK_APPDATA
             dark_mode = $false
             ctrl_space_ime = $false
             game_dvr = $true
-            mouse_acceleration = $true
             accessibility_hotkeys = $true
+            widgets_and_copilot = $true
+            suggestions_and_ads = $true
+            ac_power_tuning = $false
+            game_scheduling = $false
+            delivery_optimization_p2p = $true
+            ntfs_last_access = $true
+            realtek_power_saving = $true
+            unused_services = $true
+            remove_bloat_apps = @()
         }
         tools = @{ powertoys = @{ startup = 'off' } }
     }
     $settingsScripts = $cases.ForEach{ Expand-Script 40-settings $_ }
+    $systemScripts = $cases.ForEach{ Expand-Script 45-system $_ }
 
     # Adding a tool reruns only its installer, and any tool file can be deleted.
     $env:WINGET_EXIT = -1978334967 # Reboot required.
@@ -202,7 +217,7 @@ $env:APPDATA = $env:MOCK_APPDATA
     Assert-Run { Invoke-Chezmoi apply } 'mise install'
     Get-ChildItem -LiteralPath $data -Exclude windows.toml, mise.toml | Remove-Item
     Assert-Run { Invoke-Chezmoi apply } (@($wingetCalls -match ' jdx\.mise ') + 'mise install')
-    $null = '10-environment', '40-settings' | ForEach-Object { Expand-Script $_ }
+    $null = '10-environment', '40-settings', '45-system' | ForEach-Object { Expand-Script $_ }
 
     # They change the real user and machine.
     if ($env:GITHUB_ACTIONS -ne 'true') {
@@ -249,14 +264,23 @@ $env:APPDATA = $env:MOCK_APPDATA
         Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', $null) -eq ($windows.ctrl_space_ime ? 2 : 0)) 'Ctrl+Space has the wrong assignment.'
         Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', $null) -eq [int]$windows.game_dvr) 'GameDVR_Enabled was not set.'
         Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', $null) -eq [int]$windows.game_dvr) 'AppCaptureEnabled was not set.'
-        $expectedMouse = $windows.mouse_acceleration ? @{ MouseSpeed = '1'; MouseThreshold1 = '6'; MouseThreshold2 = '10' } : @{ MouseSpeed = '0'; MouseThreshold1 = '0'; MouseThreshold2 = '0' }
-        foreach ($entry in $expectedMouse.GetEnumerator()) {
-            Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Control Panel\Mouse', $entry.Key, $null) -ceq $entry.Value) "$($entry.Key) was not set."
-        }
         $expectedFlags = $windows.accessibility_hotkeys ? @{ StickyKeys = '511'; 'Keyboard Response' = '126'; ToggleKeys = '62' } : @{ StickyKeys = '507'; 'Keyboard Response' = '122'; ToggleKeys = '58' }
         foreach ($entry in $expectedFlags.GetEnumerator()) {
             Assert ([Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\Control Panel\Accessibility\$($entry.Key)", 'Flags', $null) -ceq $entry.Value) "$($entry.Key) Flags was not set."
         }
+        $explorer = "$microsoft\Windows\CurrentVersion\Explorer\Advanced"
+        foreach ($name in 'TaskbarDa', 'ShowCopilotButton') {
+            Assert ([Microsoft.Win32.Registry]::GetValue($explorer, $name, $null) -eq [int]$windows.widgets_and_copilot) "$name was not set."
+        }
+        Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', $null) -eq [int]$windows.widgets_and_copilot) 'IsDynamicSearchBoxEnabled was not set.'
+        foreach ($name in 'Start_IrisRecommendations', 'ShowSyncProviderNotifications') {
+            Assert ([Microsoft.Win32.Registry]::GetValue($explorer, $name, $null) -eq [int]$windows.suggestions_and_ads) "$name was not set."
+        }
+        $content = "$microsoft\Windows\CurrentVersion\ContentDeliveryManager"
+        foreach ($name in 'SubscribedContent-338389Enabled', 'SubscribedContent-338393Enabled', 'SubscribedContent-353694Enabled', 'SubscribedContent-353696Enabled', 'SystemPaneSuggestionsEnabled', 'SoftLandingEnabled', 'RotatingLockScreenOverlayEnabled') {
+            Assert ([Microsoft.Win32.Registry]::GetValue($content, $name, $null) -eq [int]$windows.suggestions_and_ads) "$name was not set."
+        }
+        Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\UserProfileEngagement", 'ScoobeSystemSettingEnabled', $null) -eq [int]$windows.suggestions_and_ads) 'ScoobeSystemSettingEnabled was not set.'
         foreach ($settings in $tools.Values | Where-Object { $_.Contains('startup_entry') }) {
             $approved = [Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", $settings.startup_entry, $null)
             Assert ("$approved" -eq "$($settings.startup -eq 'on' ? 2 : 3)$(' 0' * 11)") "Startup of $($settings.startup_entry) is not $($settings.startup)."
@@ -265,6 +289,33 @@ $env:APPDATA = $env:MOCK_APPDATA
         $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME" -ErrorAction Ignore
         Assert ($starts ? $task.Actions.Execute -eq $powerToys -and $task.Triggers.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' : !$task) 'The PowerToys sign-in task is wrong.'
         Assert ([IO.File]::ReadAllText($powerToysSettings) -ceq "{`"startup`":$("$starts".ToLowerInvariant()),`"theme`":`"dark`"}") 'The PowerToys startup setting is wrong.'
+
+        foreach ($run in 1, 2) {
+            Assert-Run { pwsh -NoProfile -File $systemScripts[$index] }
+        }
+        $expectedAc = @{
+            '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5' = $windows.ac_power_tuning ? 0 : 1
+            '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226' = $windows.ac_power_tuning ? 0 : 1
+            '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e' = $windows.ac_power_tuning ? 0 : 1200
+        }
+        foreach ($entry in $expectedAc.GetEnumerator()) {
+            $query = (powercfg.exe /query SCHEME_CURRENT @($entry.Key -split ' ')) -join "`n"
+            Assert ($query -match "Current AC Power Setting Index: 0x$('{0:x8}' -f $entry.Value)") "AC power setting $($entry.Key) is wrong: $query"
+        }
+        $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
+        Assert ([Microsoft.Win32.Registry]::GetValue($mm, 'SystemResponsiveness', $null) -eq ($windows.game_scheduling ? 10 : 20)) 'SystemResponsiveness was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue($mm, 'NetworkThrottlingIndex', $null) -eq ($windows.game_scheduling ? -1 : 10)) 'NetworkThrottlingIndex was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue("$mm\Tasks\Games", 'Priority', $null) -eq ($windows.game_scheduling ? 6 : 2)) 'Games Priority was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue("$mm\Tasks\Games", 'Scheduling Category', $null) -ceq ($windows.game_scheduling ? 'High' : 'Medium')) 'Games Scheduling Category was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config', 'DODownloadMode', $null) -eq [int]$windows.delivery_optimization_p2p) 'DODownloadMode was not set.'
+        $fs = (fsutil.exe behavior query disablelastaccess) -join "`n"
+        Assert ($fs -match "DisableLastAccess\s*=\s*$($windows.ntfs_last_access ? 2 : 1)\b") "DisableLastAccess was not set: $fs"
+        foreach ($svc in @{ MapsBroker = 2; RetailDemo = 3 }.GetEnumerator()) {
+            if (Get-Service -Name $svc.Key -ErrorAction Ignore) {
+                $expectedStart = $windows.unused_services ? $svc.Value : 4
+                Assert ([Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$($svc.Key)", 'Start', $null) -eq $expectedStart) "$($svc.Key) Start was not set."
+            }
+        }
     }
     Write-Output 'Passed.'
 } finally {
