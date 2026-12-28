@@ -49,7 +49,7 @@ $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedi
 
 if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -ErrorAction Ignore) {
     $doResult = Invoke-CimMethod -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -MethodName SetDownloadMode -Arguments @{ downloadMode = [byte]{{ ternary 1 0 .windows.delivery_optimization_p2p }} }
-    if ($doResult.ReturnValue -ne 0) {
+    if ($doResult -and $doResult.ReturnValue) {
         throw "Delivery Optimization SetDownloadMode failed (exit $($doResult.ReturnValue))."
     }
 }
