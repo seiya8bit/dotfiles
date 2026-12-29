@@ -72,7 +72,15 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     Assert-Run { Invoke-Chezmoi apply } -Fails -Text 'exit 37'
     $env:WINGET_EXIT = -1978334967; $env:MISE_EXIT = 38
     Assert-Run { Invoke-Chezmoi apply } -Fails -Text 'Reboot to finish installing'
-    Assert ([IO.File]::ReadAllText($log).Contains('pin add --id Celsys.ClipStudioPaint')) 'Clip Studio Paint pin call missing.'
+    $calls = [IO.File]::ReadAllLines($log)
+    $accept = '--accept-package-agreements --accept-source-agreements --disable-interactivity'
+    foreach ($call in "install --id Bitwarden.Bitwarden --exact --source winget --no-upgrade $accept",
+        "install --id 9P8JQ0JJSTLL --exact --source msstore --no-upgrade $accept",
+        "install --id Celsys.ClipStudioPaint --exact --source winget --no-upgrade --version 5.0.4 $accept",
+        'pin add --id Celsys.ClipStudioPaint --exact --version 5.0.4 --force --accept-source-agreements --disable-interactivity',
+        "install --id Microsoft.VisualStudio.BuildTools --exact --source winget --no-upgrade --override --quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended $accept") {
+        Assert ($calls -ccontains $call) "Missing WinGet call: $call"
+    }
     $env:WINGET_EXIT = -1978335135; $env:MISE_EXIT = 0; $env:VP_EXIT = 39
     Assert-Run { Invoke-Chezmoi apply } -Fails -Text '39 (0x'
     $env:VP_EXIT = 0
@@ -176,5 +184,8 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     foreach ($s in 'MapsBroker', 'RetailDemo') {
         if (Get-Service -Name $s -ErrorAction Ignore) { Assert ([Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$s", 'Start', $null) -eq 4) "$s not disabled." }
     }
+    $bloat = [regex]::Matches([regex]::Match([IO.File]::ReadAllText($systemScript), '(?s)\$bloat = @\((.*?)\n\)').Groups[1].Value, "'([^']+)'").ForEach{ $_.Groups[1].Value }
+    $left = @(Get-AppxPackage -AllUsers | Where-Object Name -in $bloat) + @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -in $bloat)
+    Assert ($bloat.Count -gt 0 -and $left.Count -eq 0) "Built-in apps remained: $left"
     Write-Output 'Passed.'
 } finally { Remove-Item -LiteralPath $temporary -Recurse -Force }

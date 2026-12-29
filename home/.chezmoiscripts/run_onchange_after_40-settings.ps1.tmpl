@@ -47,6 +47,7 @@ $null = Register-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $e
     -Action (New-ScheduledTaskAction -Execute $powerToys) -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) `
     -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive) `
     -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+# PowerToys deletes its sign-in task at launch if settings.json has "startup": false, so set both.
 $ptSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
 if (Test-Path -LiteralPath $ptSettings) {
     [IO.File]::WriteAllText($ptSettings, ([IO.File]::ReadAllText($ptSettings) -replace '"startup"\s*:\s*(true|false)', '"startup":true'))
