@@ -141,15 +141,25 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     }
     $ms = 'HKEY_CURRENT_USER\Software\Microsoft'
     $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
-    foreach ($c in @(
-        @("$ms\Windows\CurrentVersion\Themes\Personalize", 'AppsUseLightTheme', 0), @("$ms\Windows\CurrentVersion\Themes\Personalize", 'SystemUsesLightTheme', 0)
-        @("$ms\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 2), @('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', 0)
-        @("$ms\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', 0), @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'ShowCopilotButton', 0)
-        @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'Start_IrisRecommendations', 0), @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'ShowSyncProviderNotifications', 0)
-        @("$ms\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', 0), @("$ms\Windows\CurrentVersion\UserProfileEngagement", 'ScoobeSystemSettingEnabled', 0)
-        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SystemPaneSuggestionsEnabled', 0), @('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '507')
-        @('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '122'), @('HKEY_CURRENT_USER\Control Panel\Accessibility\ToggleKeys', 'Flags', '58')
-        @($mm, 'SystemResponsiveness', 10), @($mm, 'NetworkThrottlingIndex', -1), @("$mm\Tasks\Games", 'Priority', 6), @("$mm\Tasks\Games", 'Scheduling Category', 'High')
+    foreach ($c in (
+        @("$ms\Windows\CurrentVersion\Themes\Personalize", 'AppsUseLightTheme', 0),
+        @("$ms\Windows\CurrentVersion\Themes\Personalize", 'SystemUsesLightTheme', 0),
+        @("$ms\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 2),
+        @('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', 0),
+        @("$ms\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', 0),
+        @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'ShowCopilotButton', 0),
+        @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'Start_IrisRecommendations', 0),
+        @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'ShowSyncProviderNotifications', 0),
+        @("$ms\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', 0),
+        @("$ms\Windows\CurrentVersion\UserProfileEngagement", 'ScoobeSystemSettingEnabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SystemPaneSuggestionsEnabled', 0),
+        @('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '507'),
+        @('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '122'),
+        @('HKEY_CURRENT_USER\Control Panel\Accessibility\ToggleKeys', 'Flags', '58'),
+        @($mm, 'SystemResponsiveness', 10),
+        @($mm, 'NetworkThrottlingIndex', -1),
+        @("$mm\Tasks\Games", 'Priority', 6),
+        @("$mm\Tasks\Games", 'Scheduling Category', 'High')
     )) { Assert ([Registry]::GetValue($c[0], $c[1], $null) -eq $c[2]) "$($c[0])\$($c[1]) mismatch." }
     foreach ($e in @{ 'electron.app.Bitwarden' = 2; Discord = 3; EpicGamesLauncher = 3; Gemini = 3; 'electron.app.Notion' = 3; Steam = 3 }.GetEnumerator()) {
         Assert ("$([Registry]::GetValue("$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run", $e.Key, $null))" -eq "$($e.Value)$(' 0' * 11)") "Startup $($e.Key) wrong."
