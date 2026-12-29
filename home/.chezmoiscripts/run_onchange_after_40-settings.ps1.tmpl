@@ -4,78 +4,78 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 foreach ($power in 'ac', 'dc') {
-    powercfg.exe /change "standby-timeout-$power" {{ .windows.sleep_minutes }}
-    powercfg.exe /change "monitor-timeout-$power" {{ .windows.display_off_minutes }}
+    powercfg.exe /change "standby-timeout-$power" 60
+    powercfg.exe /change "monitor-timeout-$power" 60
 }
 
-$microsoft = 'HKEY_CURRENT_USER\Software\Microsoft'
-foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
-    [Registry]::SetValue("$microsoft\Windows\CurrentVersion\Themes\Personalize", $name, {{ ternary 0 1 .windows.dark_mode }}, 'DWord')
-}
-{{- if .windows.ctrl_space_ime }}
-[Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'IsKeyAssignmentEnabled', 1, 'DWord')
-[Registry]::SetValue("$microsoft\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 2, 'DWord')
-{{- end }}
-
-[Registry]::SetValue('HKEY_CURRENT_USER\System\GameConfigStore', 'GameDVR_Enabled', {{ ternary 1 0 .windows.game_dvr }}, 'DWord')
-[Registry]::SetValue("$microsoft\Windows\CurrentVersion\GameDVR", 'AppCaptureEnabled', {{ ternary 1 0 .windows.game_dvr }}, 'DWord')
-
-# Bit 0x4 (*_HOTKEYACTIVE) controls each shortcut prompt; keep every other flag.
-foreach ($entry in @(
-    @{ Key = 'StickyKeys'; Default = 510 }
-    @{ Key = 'Keyboard Response'; Default = 126 }
-    @{ Key = 'ToggleKeys'; Default = 62 }
-)) {
-    $path = "HKEY_CURRENT_USER\Control Panel\Accessibility\$($entry.Key)"
-    $raw = [Registry]::GetValue($path, 'Flags', $null)
-    $flags = 0
-    if ($null -eq $raw -or ![int]::TryParse("$raw", [ref]$flags)) {
-        $flags = $entry.Default
+$ms = 'HKEY_CURRENT_USER\Software\Microsoft'
+$dwords = [ordered]@{
+    # Dark mode for apps and Windows.
+    "$ms\Windows\CurrentVersion\Themes\Personalize" = @{ AppsUseLightTheme = 0; SystemUsesLightTheme = 0 }
+    # Ctrl+Space toggles the Japanese IME (undocumented; values come from the user's PC).
+    "$ms\IME\15.0\IMEJP\MSIME" = @{ IsKeyAssignmentEnabled = 1; KeyAssignmentCtrlSpace = 2 }
+    # No Game DVR capture; this also stops Win+Alt+R recording.
+    'HKEY_CURRENT_USER\System\GameConfigStore' = @{ GameDVR_Enabled = 0 }
+    "$ms\Windows\CurrentVersion\GameDVR" = @{ AppCaptureEnabled = 0 }
+    # No taskbar Copilot button, Start menu recommendations or Explorer ads.
+    "$ms\Windows\CurrentVersion\Explorer\Advanced" = @{
+        ShowCopilotButton = 0
+        Start_IrisRecommendations = 0
+        ShowSyncProviderNotifications = 0
     }
-    $flags = {{ if .windows.accessibility_hotkeys }}$flags -bor 4{{ else }}$flags -band -bnot 4{{ end }}
-    [Registry]::SetValue($path, 'Flags', "$flags", 'String')
+    # No Search Highlights.
+    "$ms\Windows\CurrentVersion\SearchSettings" = @{ IsDynamicSearchBoxEnabled = 0 }
+    # No post-update "finish setting up" screen.
+    "$ms\Windows\CurrentVersion\UserProfileEngagement" = @{ ScoobeSystemSettingEnabled = 0 }
+    # No suggestions in Start, Settings or on the lock screen.
+    "$ms\Windows\CurrentVersion\ContentDeliveryManager" = @{
+        'SubscribedContent-338389Enabled' = 0
+        'SubscribedContent-338393Enabled' = 0
+        'SubscribedContent-353694Enabled' = 0
+        'SubscribedContent-353696Enabled' = 0
+        SystemPaneSuggestionsEnabled = 0
+        SoftLandingEnabled = 0
+        RotatingLockScreenOverlayEnabled = 0
+    }
+}
+foreach ($key in $dwords.Keys) {
+    foreach ($entry in $dwords[$key].GetEnumerator()) { [Registry]::SetValue($key, $entry.Key, $entry.Value, 'DWord') }
 }
 
-$explorer = "$microsoft\Windows\CurrentVersion\Explorer\Advanced"
-[Registry]::SetValue($explorer, 'ShowCopilotButton', {{ ternary 1 0 .windows.copilot_and_search_highlights }}, 'DWord')
-[Registry]::SetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', {{ ternary 1 0 .windows.copilot_and_search_highlights }}, 'DWord')
-
-foreach ($name in 'Start_IrisRecommendations', 'ShowSyncProviderNotifications') {
-    [Registry]::SetValue($explorer, $name, {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')
+# Clear only bit 0x4 (*_HOTKEYACTIVE) so other accessibility flags stay intact (applies after sign-out).
+foreach ($entry in @{ StickyKeys = 510; 'Keyboard Response' = 126; ToggleKeys = 62 }.GetEnumerator()) {
+    $path = "HKEY_CURRENT_USER\Control Panel\Accessibility\$($entry.Key)"
+    $flags = 0
+    if (![int]::TryParse("$([Registry]::GetValue($path, 'Flags', ''))", [ref]$flags)) { $flags = $entry.Value }
+    [Registry]::SetValue($path, 'Flags', "$($flags -band -bnot 4)", 'String')
 }
-$content = "$microsoft\Windows\CurrentVersion\ContentDeliveryManager"
-foreach ($name in 'SubscribedContent-338389Enabled', 'SubscribedContent-338393Enabled', 'SubscribedContent-353694Enabled', 'SubscribedContent-353696Enabled', 'SystemPaneSuggestionsEnabled', 'SoftLandingEnabled', 'RotatingLockScreenOverlayEnabled') {
-    [Registry]::SetValue($content, $name, {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')
+
+# StartupApproved\Run: 2 runs at sign-in, 3 skips it.
+$approved = "$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+$startup = @{
+    'electron.app.Bitwarden' = 2 # its SSH agent runs only while it does
+    'electron.app.Notion' = 3
+    Discord = 3
+    EpicGamesLauncher = 3
+    Gemini = 3
+    Steam = 3
 }
-[Registry]::SetValue("$microsoft\Windows\CurrentVersion\UserProfileEngagement", 'ScoobeSystemSettingEnabled', {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')
+foreach ($entry in $startup.GetEnumerator()) {
+    [Registry]::SetValue($approved, $entry.Key, [byte[]](@($entry.Value) + @(0) * 11), 'Binary')
+}
 
-# The switch in Settings > Apps > Startup for each tool's HKCU Run entry: 2 runs it at sign-in, 3 skips it.
-$approved = "$microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
-{{- range $tool := .tools }}{{ with index $tool "startup_entry" }}
-[Registry]::SetValue($approved, '{{ . | replace "'" "''" }}', [byte[]](@({{ eq $tool.startup "on" | ternary 2 3 }}) + @(0) * 11), 'Binary')
-{{- end }}{{ end }}
-{{- with dig "powertoys" "startup" "" .tools }}
-
-$task = @{ TaskPath = '\PowerToys\'; TaskName = "Autorun for $env:USERNAME" }
-{{- if eq . "on" }}
 $powerToys = "$env:LOCALAPPDATA\PowerToys\PowerToys.exe", "$env:ProgramFiles\PowerToys\PowerToys.exe" |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (!$powerToys) {
-    throw 'PowerToys.exe was not found.'
-}
+if (!$powerToys) { throw 'PowerToys.exe was not found.' }
 $user = "$env:USERDOMAIN\$env:USERNAME"
-$null = Register-ScheduledTask @task -Force `
+$null = Register-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME" -Force `
     -Action (New-ScheduledTaskAction -Execute $powerToys) -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) `
     -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive) `
     -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
-{{- else }}
-Get-ScheduledTask @task -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
-{{- end }}
-# shortcut: before PowerToys first writes settings.json it defaults to on, so off waits for a later change to this script.
-$powerToysSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
-if (Test-Path -LiteralPath $powerToysSettings) {
-    $json = [IO.File]::ReadAllText($powerToysSettings)
-    [IO.File]::WriteAllText($powerToysSettings, ($json -replace '"startup"\s*:\s*(true|false)', '"startup":{{ eq . "on" }}'))
+# PowerToys deletes its sign-in task at launch if settings.json has "startup": false, so set both.
+$ptSettings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
+if (Test-Path -LiteralPath $ptSettings) {
+    $json = [IO.File]::ReadAllText($ptSettings)
+    [IO.File]::WriteAllText($ptSettings, ($json -replace '"startup"\s*:\s*(true|false)', '"startup":true'))
 }
-{{- end }}
 {{ end -}}

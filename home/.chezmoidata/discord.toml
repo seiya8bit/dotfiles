@@ -1,4 +1,0 @@
-[tools.discord]
-winget = "Discord.Discord"
-startup = "off"
-startup_entry = "Discord"

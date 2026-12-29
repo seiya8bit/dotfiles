@@ -9,16 +9,20 @@
 if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $env:CLAUDECODE) {
     return
 }
-{{- range .tools }}{{ with index . "human" }}
-{{ . | trim }}
-{{- end }}{{ end }}
+# Windows Terminal starts in cp932, which garbles UTF-8 output from native commands.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+function yolo { claude --dangerously-skip-permissions @args }
+function Show-Directory { eza --group-directories-first --icons=auto @args }
+Set-Alias ls Show-Directory -Force
+$env:VP_COMPLETE = 'powershell'; vp | Out-String | Invoke-Expression; Remove-Item Env:VP_COMPLETE
+Invoke-Expression (zoxide init powershell --cmd cd | Out-String)
 
 function update {
     chezmoi update
     if ($LASTEXITCODE -eq 0) {
         winget upgrade --all --accept-package-agreements --accept-source-agreements
-{{- range .tools }}{{ with index . "upgrade" }}
-        {{ . }}
-{{- end }}{{ end }}
+        mise upgrade
+        rustup update
+        vp upgrade
     }
 }

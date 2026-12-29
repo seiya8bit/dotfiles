@@ -1,0 +1,5 @@
+[tools]
+python = "latest"
+godot = "latest"
+# Without bin_path, mise puts only a DLL folder on PATH.
+"github:ibisjp/ibis-office[bin_path=ibisOffice]" = "latest"

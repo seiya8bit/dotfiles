@@ -3,9 +3,7 @@ using namespace Microsoft.Win32
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator
-)
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (!$isAdmin) {
     $log = [IO.Path]::GetTempFileName()
     try {
@@ -17,103 +15,85 @@ if (!$isAdmin) {
         $process = Start-Process -FilePath $pwsh -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded -Verb RunAs -Wait -PassThru
         $text = [IO.File]::ReadAllText($log).Trim()
         if ($text) { Write-Output $text }
-        if ($process.ExitCode -ne 0) {
-            throw "System settings script failed (exit $($process.ExitCode))."
-        }
+        if ($process.ExitCode -ne 0) { throw "System settings script failed (exit $($process.ExitCode))." }
         return
-    } finally {
-        Remove-Item -LiteralPath $log -ErrorAction Ignore
-    }
+    } finally { Remove-Item -LiteralPath $log -ErrorAction Ignore }
 }
 
-function Invoke-Quiet {
-    param([string]$FilePath, [string[]]$Arguments)
+function Invoke-Quiet([string]$Exe, [string[]]$Arguments) {
     $PSNativeCommandUseErrorActionPreference = $false
-    $output = (& $FilePath @Arguments 2>&1) -join "`n"
-    if ($LASTEXITCODE -ne 0) {
-        throw "$FilePath $($Arguments -join ' ') failed (exit $LASTEXITCODE): $output"
-    }
+    $out = (& $Exe @Arguments 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments -join ' ') failed (exit $LASTEXITCODE): $out" }
 }
 
-# AC only so laptops keep battery power saving and desktops keep the active Balanced plan.
-powercfg.exe /setacvalueindex SCHEME_CURRENT 501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5 {{ ternary 0 1 .windows.ac_power_tuning }}
-powercfg.exe /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 {{ ternary 0 1 .windows.ac_power_tuning }}
-powercfg.exe /setacvalueindex SCHEME_CURRENT 0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e {{ ternary 0 1200 .windows.ac_power_tuning }}
+# AC only, so battery (DC) keeps its power saving.
+foreach ($setting in @(
+    '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5' # PCIe ASPM off
+    '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226' # USB selective suspend off
+    '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e' # disk never idles
+)) {
+    powercfg.exe /setacvalueindex SCHEME_CURRENT @($setting -split ' ') 0
+}
 powercfg.exe /setactive SCHEME_CURRENT
 
+# Prioritize games in the multimedia scheduler (MMCSS).
 $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
-[Registry]::SetValue($mm, 'SystemResponsiveness', {{ ternary 10 20 .windows.game_scheduling }}, 'DWord')
-[Registry]::SetValue($mm, 'NetworkThrottlingIndex', {{ ternary -1 10 .windows.game_scheduling }}, 'DWord')
-[Registry]::SetValue("$mm\Tasks\Games", 'Priority', {{ ternary 6 2 .windows.game_scheduling }}, 'DWord')
-[Registry]::SetValue("$mm\Tasks\Games", 'Scheduling Category', '{{ ternary "High" "Medium" .windows.game_scheduling }}', 'String')
+[Registry]::SetValue($mm, 'SystemResponsiveness', 10, 'DWord')
+[Registry]::SetValue($mm, 'NetworkThrottlingIndex', -1, 'DWord')
+[Registry]::SetValue("$mm\Tasks\Games", 'Priority', 6, 'DWord')
+[Registry]::SetValue("$mm\Tasks\Games", 'Scheduling Category', 'High', 'String')
 
+# 32-64 GB pagefile for parallel AI agents and Docker; applies after reboot.
+$memory = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
+[Registry]::SetValue($memory, 'PagingFiles', [string[]]@("$env:SystemDrive\pagefile.sys 32768 65536"), 'MultiString')
+
+# CIM avoids Policies keys (which trigger a managed-organization banner on Windows 11 Home).
 if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -ErrorAction Ignore) {
-    $doResult = Invoke-CimMethod -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -MethodName SetDownloadMode -Arguments @{ downloadMode = [byte]{{ ternary 1 0 .windows.delivery_optimization_p2p }} }
-    if ($doResult -and $doResult.ReturnValue) {
-        throw "Delivery Optimization SetDownloadMode failed (exit $($doResult.ReturnValue))."
-    }
+    $res = Invoke-CimMethod -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -MethodName SetDownloadMode -Arguments @{ downloadMode = [byte]0 }
+    if ($res -and $res.ReturnValue) { throw "Delivery Optimization SetDownloadMode failed (exit $($res.ReturnValue))." }
 }
+Invoke-Quiet fsutil.exe @('behavior', 'set', 'disablelastaccess', '1')
 
-Invoke-Quiet fsutil.exe @('behavior', 'set', 'disablelastaccess', '{{ ternary "2" "1" .windows.ntfs_last_access }}')
-
-{{- if gt (int .windows.pagefile_initial_mb) 0 }}
-$pagefile = [string[]]@("$env:SystemDrive\pagefile.sys {{ int .windows.pagefile_initial_mb }} {{ int .windows.pagefile_max_mb }}")
-{{- else }}
-$pagefile = [string[]]@('?:\pagefile.sys')
-{{- end }}
-[Registry]::SetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', 'PagingFiles', $pagefile, 'MultiString')
-
-$realtekValue = '{{ ternary "1" "0" .windows.realtek_power_saving }}'
 foreach ($nic in @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.HardwareInterface -and $_.InterfaceDescription -like '*Realtek*' })) {
     $changed = $false
-    foreach ($keyword in 'EnableGreenEthernet', 'PowerSavingMode', 'GigaLite') {
-        $prop = Get-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword $keyword -ErrorAction Ignore
-        if (!$prop) { continue }
-        $current = @($prop.RegistryValue | ForEach-Object { "$_" })
-        if ($current.Count -eq 1 -and $current[0] -ceq $realtekValue) { continue }
-        Set-NetAdapterAdvancedProperty -InputObject $prop -RegistryValue $realtekValue -NoRestart
+    foreach ($kw in 'EnableGreenEthernet', 'PowerSavingMode', 'GigaLite') {
+        $prop = Get-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword $kw -ErrorAction Ignore
+        if (!$prop -or (@($prop.RegistryValue) -join ',') -ceq '0') { continue }
+        Set-NetAdapterAdvancedProperty -InputObject $prop -RegistryValue '0' -NoRestart
         $changed = $true
     }
-    if ($changed) {
-        Restart-NetAdapter -InputObject $nic
-    }
+    if ($changed) { Restart-NetAdapter -InputObject $nic }
 }
 
-foreach ($service in @(
-    @{ Name = 'MapsBroker'; Default = 'delayed-auto' }
-    @{ Name = 'RetailDemo'; Default = 'demand' }
-)) {
-    $current = Get-Service -Name $service.Name -ErrorAction Ignore
-    if (!$current) { continue }
-    $mode = {{ if .windows.unused_services }}$service.Default{{ else }}'disabled'{{ end }}
-    Invoke-Quiet sc.exe @('config', $service.Name, 'start=', $mode)
-{{- if not .windows.unused_services }}
-    if ($current.Status -eq 'Running') {
-        Stop-Service -Name $service.Name -Force
-    }
-{{- end }}
+foreach ($svc in 'MapsBroker', 'RetailDemo') {
+    $cur = Get-Service -Name $svc -ErrorAction Ignore
+    if (!$cur) { continue }
+    Invoke-Quiet sc.exe @('config', $svc, 'start=', 'disabled')
+    if ($cur.Status -eq 'Running') { Stop-Service -Name $svc -Force }
 }
-{{- if .windows.remove_bloat_apps }}
 
-$targets = @(
-{{- range .windows.remove_bloat_apps }}
-    '{{ . | replace "'" "''" }}'
-{{- end }}
+# Remove unused built-in apps (including Widgets, since UCPD blocks writing TaskbarDa).
+# Keep Microsoft.GetHelp (Win11 troubleshooters) and Microsoft.BingSearch (Search provider).
+$bloat = @(
+    'Clipchamp.Clipchamp'
+    'Microsoft.BingNews'
+    'Microsoft.BingWeather'
+    'Microsoft.Copilot'
+    'Microsoft.MicrosoftOfficeHub'
+    'Microsoft.MicrosoftSolitaireCollection'
+    'Microsoft.PowerAutomateDesktop'
+    'Microsoft.Todos'
+    'Microsoft.Windows.DevHome'
+    'MicrosoftCorporationII.QuickAssist'
+    'MicrosoftWindows.Client.WebExperience'
+    'MSTeams'
 )
-# Deprovision first, then query installed packages fresh so removing one cannot stale the other list.
-# DISM cmdlets fail with "Class not registered" in the MSIX build of PowerShell 7. Their proxies ignore this script's error preference.
+# DISM fails with "Class not registered" in MSIX PowerShell 7; deprovision before querying installed packages.
 Import-Module Dism -UseWindowsPowerShell -WarningAction Ignore
-$provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-foreach ($name in $targets) {
-    foreach ($prov in @($provisioned | Where-Object DisplayName -eq $name)) {
-        $null = Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName -ErrorAction Stop
-    }
+foreach ($prov in @(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object DisplayName -in $bloat)) {
+    $null = Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName -ErrorAction Stop
 }
-$installed = @(Get-AppxPackage -AllUsers)
-foreach ($name in $targets) {
-    foreach ($pkg in @($installed | Where-Object Name -eq $name)) {
-        Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers
-    }
+foreach ($pkg in @(Get-AppxPackage -AllUsers | Where-Object Name -in $bloat)) {
+    Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers
 }
-{{- end }}
 {{ end -}}
