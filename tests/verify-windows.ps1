@@ -208,7 +208,7 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
             Assert ([Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$service", 'Start', $null) -eq 4) "$service is not disabled."
         }
     }
-    $bloatList = [regex]::Match([IO.File]::ReadAllText($systemScript), '(?s)\$bloat = @\((.*?)\n\)').Groups[1].Value
+    $bloatList = [regex]::Match([IO.File]::ReadAllText($systemScript), '(?s)\$bloat = @\((.*?)\r?\n\)').Groups[1].Value
     $bloat = [regex]::Matches($bloatList, "'([^']+)'").ForEach{ $_.Groups[1].Value }
     $installed = @(Get-AppxPackage -AllUsers | Where-Object Name -in $bloat)
     $provisioned = @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -in $bloat)
