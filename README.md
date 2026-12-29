@@ -20,7 +20,7 @@ In the Claude desktop app, run `chezmoi apply`, installs and upgrades in the Ter
 
 ## Tasks & Failures
 
-- **Tools:** edit [20-install-winget.ps1](home/.chezmoiscripts/run_onchange_after_20-install-winget.ps1) or [mise/config.toml](home/dot_config/mise/config.toml).
+- **Tools:** edit [20-install-winget.ps1](home/.chezmoiscripts/run_onchange_after_20-install-winget.ps1) or [mise/config.toml](home/dot_config/mise/config.toml). To remove one, also search `home/` for its name: startup entries and profile lines are separate. The package stays installed.
 - **Windows settings:** edit [40-settings](home/.chezmoiscripts/run_onchange_after_40-settings.ps1.tmpl) (user) or [45-system](home/.chezmoiscripts/run_onchange_after_45-system.ps1.tmpl) (elevated).
 - **Upgrade:** `chezmoi update --apply=false`, read `chezmoi diff`, `chezmoi apply`, then `update` from [profile.ps1.tmpl](home/Documents/PowerShell/profile.ps1.tmpl) (add `--disable-interactivity` to WinGet for agents).
 - **Failures:** `Reboot to finish installing <id>.` continues apply (tell the user); `No version is set for shim: <tool>` needs the tool or `mise reshim`; any other error stops apply.

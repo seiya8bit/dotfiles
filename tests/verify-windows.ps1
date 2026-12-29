@@ -102,10 +102,10 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     $errors = $null
     $stmts = [Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors).EndBlock.Statements
     Assert ($errors.Count -eq 0 -and $stmts[0].Extent.Text -match '^if .*\{\s*return\s*\}$') "Profile parse/guard failed: $errors"
-    foreach ($u in $HOME, $destination) {
-        $json = @{ chezmoi = @{ destDir = $u; homeDir = $u } } | ConvertTo-Json -Compress
-        $redir = $u -eq $destination
-        Assert-Run { Invoke-Chezmoi execute-template --override-data $json --file "$source/Documents/PowerShell/profile.ps1.tmpl" } -Fails:$redir -Text ($redir ? 'Documents is redirected to' : '')
+    foreach ($userHome in $HOME, $destination) {
+        $json = @{ chezmoi = @{ destDir = $userHome; homeDir = $userHome } } | ConvertTo-Json -Compress
+        $redirected = $userHome -eq $destination
+        Assert-Run { Invoke-Chezmoi execute-template --override-data $json --file "$source/Documents/PowerShell/profile.ps1.tmpl" } -Fails:$redirected -Text ($redirected ? 'Documents is redirected to' : '')
     }
 
     foreach ($doc in Get-ChildItem -LiteralPath $repository -Filter '*.md') {
@@ -137,19 +137,29 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     Remove-ItemProperty -LiteralPath 'HKCU:\Control Panel\Accessibility\ToggleKeys' -Name 'Flags' -ErrorAction Ignore
     foreach ($run in 1, 2) { Assert-Run { pwsh -NoProfile -File $settingsScript } }
 
-    $acKeys = '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5', '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226', '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e'
+    function Get-PowerSetting([string]$Setting) { (powercfg.exe /query SCHEME_CURRENT @($Setting -split ' ')) -join "`n" }
+    $acSettings = @(
+        '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5'
+        '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+        '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e'
+    )
     $dcBefore = @{}
-    foreach ($k in $acKeys) { $dcBefore[$k] = [regex]::Match(((powercfg.exe /query SCHEME_CURRENT @($k -split ' ')) -join "`n"), 'Current DC Power Setting Index: (0x[0-9a-fA-F]{8})').Groups[1].Value }
+    foreach ($setting in $acSettings) {
+        $dcBefore[$setting] = [regex]::Match((Get-PowerSetting $setting), 'Current DC Power Setting Index: (0x[0-9a-fA-F]{8})').Groups[1].Value
+    }
     foreach ($run in 1, 2) { Assert-Run { pwsh -NoProfile -File $systemScript } }
 
-    foreach ($t in 'SUB_SLEEP STANDBYIDLE', 'SUB_VIDEO VIDEOIDLE') { Assert ([regex]::Matches(((powercfg.exe /query SCHEME_CURRENT @($t -split ' ')) -join "`n"), 'Index: 0x00000e10').Count -eq 2) "$t wrong." }
-    foreach ($k in $acKeys) {
-        $q = (powercfg.exe /query SCHEME_CURRENT @($k -split ' ')) -join "`n"
-        Assert ($q -match 'Current AC Power Setting Index: 0x00000000' -and $q -match "Current DC Power Setting Index: $($dcBefore[$k])") "Power $k wrong."
+    foreach ($timeout in 'SUB_SLEEP STANDBYIDLE', 'SUB_VIDEO VIDEOIDLE') {
+        Assert ([regex]::Matches((Get-PowerSetting $timeout), 'Index: 0x00000e10').Count -eq 2) "$timeout is not 60 minutes."
+    }
+    foreach ($setting in $acSettings) {
+        $query = Get-PowerSetting $setting
+        Assert ($query -match 'Current AC Power Setting Index: 0x00000000') "AC power setting $setting is wrong: $query"
+        Assert ($query -match "Current DC Power Setting Index: $($dcBefore[$setting])") "DC power setting $setting changed: $query"
     }
     $ms = 'HKEY_CURRENT_USER\Software\Microsoft'
     $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
-    foreach ($c in (
+    foreach ($expected in (
         @("$ms\Windows\CurrentVersion\Themes\Personalize", 'AppsUseLightTheme', 0),
         @("$ms\Windows\CurrentVersion\Themes\Personalize", 'SystemUsesLightTheme', 0),
         @("$ms\IME\15.0\IMEJP\MSIME", 'KeyAssignmentCtrlSpace', 2),
@@ -160,7 +170,13 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
         @("$ms\Windows\CurrentVersion\Explorer\Advanced", 'ShowSyncProviderNotifications', 0),
         @("$ms\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', 0),
         @("$ms\Windows\CurrentVersion\UserProfileEngagement", 'ScoobeSystemSettingEnabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SubscribedContent-338389Enabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SubscribedContent-338393Enabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SubscribedContent-353694Enabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SubscribedContent-353696Enabled', 0),
         @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SystemPaneSuggestionsEnabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'SoftLandingEnabled', 0),
+        @("$ms\Windows\CurrentVersion\ContentDeliveryManager", 'RotatingLockScreenOverlayEnabled', 0),
         @('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '507'),
         @('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '122'),
         @('HKEY_CURRENT_USER\Control Panel\Accessibility\ToggleKeys', 'Flags', '58'),
@@ -168,9 +184,13 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
         @($mm, 'NetworkThrottlingIndex', -1),
         @("$mm\Tasks\Games", 'Priority', 6),
         @("$mm\Tasks\Games", 'Scheduling Category', 'High')
-    )) { Assert ([Registry]::GetValue($c[0], $c[1], $null) -eq $c[2]) "$($c[0])\$($c[1]) mismatch." }
-    foreach ($e in @{ 'electron.app.Bitwarden' = 2; Discord = 3; EpicGamesLauncher = 3; Gemini = 3; 'electron.app.Notion' = 3; Steam = 3 }.GetEnumerator()) {
-        Assert ("$([Registry]::GetValue("$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run", $e.Key, $null))" -eq "$($e.Value)$(' 0' * 11)") "Startup $($e.Key) wrong."
+    )) {
+        Assert ([Registry]::GetValue($expected[0], $expected[1], $null) -eq $expected[2]) "$($expected[0])\$($expected[1]) is wrong."
+    }
+    $startup = @{ 'electron.app.Bitwarden' = 2; 'electron.app.Notion' = 3; Discord = 3; EpicGamesLauncher = 3; Gemini = 3; Steam = 3 }
+    foreach ($entry in $startup.GetEnumerator()) {
+        $approved = [Registry]::GetValue("$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run", $entry.Key, $null)
+        Assert ("$approved" -eq "$($entry.Value)$(' 0' * 11)") "Startup of $($entry.Key) is wrong."
     }
     $task = Get-ScheduledTask -TaskPath '\PowerToys\' -TaskName "Autorun for $env:USERNAME" -ErrorAction Ignore
     Assert ($task.Actions.Execute -eq $ptExe -and [IO.File]::ReadAllText($ptJson) -ceq '{"startup":true,"theme":"dark"}') 'PowerToys startup wrong.'
@@ -178,14 +198,20 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
         Assert ((Get-CimInstance -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig).DownloadMode -eq 0) 'DO mode wrong.'
     }
     Assert (((fsutil.exe behavior query disablelastaccess) -join "`n") -match 'DisableLastAccess\s*=\s*1\b') 'DisableLastAccess wrong.'
-    $pfReg = @([Registry]::GetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', 'PagingFiles', $null))
-    $pfCim = Get-CimInstance Win32_PageFileSetting | Where-Object Name -ieq "$env:SystemDrive\pagefile.sys"
-    Assert ($pfReg.Count -eq 1 -and $pfReg[0] -ceq "$env:SystemDrive\pagefile.sys 32768 65536" -and !(Get-CimInstance Win32_ComputerSystem).AutomaticManagedPagefile -and $pfCim.InitialSize -eq 32768 -and $pfCim.MaximumSize -eq 65536) 'Pagefile wrong.'
-    foreach ($s in 'MapsBroker', 'RetailDemo') {
-        if (Get-Service -Name $s -ErrorAction Ignore) { Assert ([Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$s", 'Start', $null) -eq 4) "$s not disabled." }
+    $pagingFiles = @([Registry]::GetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', 'PagingFiles', $null))
+    Assert ($pagingFiles.Count -eq 1 -and $pagingFiles[0] -ceq "$env:SystemDrive\pagefile.sys 32768 65536") "PagingFiles is wrong: $pagingFiles"
+    Assert (!(Get-CimInstance Win32_ComputerSystem).AutomaticManagedPagefile) 'Windows still manages the pagefile.'
+    $pagefile = Get-CimInstance Win32_PageFileSetting | Where-Object Name -ieq "$env:SystemDrive\pagefile.sys"
+    Assert ($pagefile.InitialSize -eq 32768 -and $pagefile.MaximumSize -eq 65536) 'Win32_PageFileSetting is wrong.'
+    foreach ($service in 'MapsBroker', 'RetailDemo') {
+        if (Get-Service -Name $service -ErrorAction Ignore) {
+            Assert ([Registry]::GetValue("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$service", 'Start', $null) -eq 4) "$service is not disabled."
+        }
     }
-    $bloat = [regex]::Matches([regex]::Match([IO.File]::ReadAllText($systemScript), '(?s)\$bloat = @\((.*?)\n\)').Groups[1].Value, "'([^']+)'").ForEach{ $_.Groups[1].Value }
-    $left = @(Get-AppxPackage -AllUsers | Where-Object Name -in $bloat) + @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -in $bloat)
-    Assert ($bloat.Count -gt 0 -and $left.Count -eq 0) "Built-in apps remained: $left"
+    $bloatList = [regex]::Match([IO.File]::ReadAllText($systemScript), '(?s)\$bloat = @\((.*?)\n\)').Groups[1].Value
+    $bloat = [regex]::Matches($bloatList, "'([^']+)'").ForEach{ $_.Groups[1].Value }
+    $installed = @(Get-AppxPackage -AllUsers | Where-Object Name -in $bloat)
+    $provisioned = @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -in $bloat)
+    Assert ($bloat.Count -gt 0 -and $installed.Count -eq 0 -and $provisioned.Count -eq 0) "Built-in apps remained: $installed $provisioned"
     Write-Output 'Passed.'
 } finally { Remove-Item -LiteralPath $temporary -Recurse -Force }

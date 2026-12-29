@@ -8,14 +8,14 @@ if (!$isAdmin) {
     $log = [IO.Path]::GetTempFileName()
     try {
         $pwsh = (Get-Command pwsh -CommandType Application -TotalCount 1).Source
-        $s = $PSCommandPath.Replace("'", "''")
-        $l = $log.Replace("'", "''")
-        $cmd = "`$ErrorActionPreference = 'Stop'; try { & '$s' *>&1 | Out-File -LiteralPath '$l' -Encoding utf8NoBOM } catch { `$_ | Out-String | Add-Content -LiteralPath '$l' -Encoding utf8NoBOM; exit 1 }"
-        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
-        $proc = Start-Process -FilePath $pwsh -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc -Verb RunAs -Wait -PassThru
+        $script = $PSCommandPath.Replace("'", "''")
+        $out = $log.Replace("'", "''")
+        $command = "`$ErrorActionPreference = 'Stop'; try { & '$script' *>&1 | Out-File -LiteralPath '$out' -Encoding utf8NoBOM } catch { `$_ | Out-String | Add-Content -LiteralPath '$out' -Encoding utf8NoBOM; exit 1 }"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+        $process = Start-Process -FilePath $pwsh -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded -Verb RunAs -Wait -PassThru
         $text = [IO.File]::ReadAllText($log).Trim()
         if ($text) { Write-Output $text }
-        if ($proc.ExitCode -ne 0) { throw "System settings script failed (exit $($proc.ExitCode))." }
+        if ($process.ExitCode -ne 0) { throw "System settings script failed (exit $($process.ExitCode))." }
         return
     } finally { Remove-Item -LiteralPath $log -ErrorAction Ignore }
 }
@@ -26,23 +26,26 @@ function Invoke-Quiet([string]$Exe, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments -join ' ') failed (exit $LASTEXITCODE): $out" }
 }
 
-# AC only: disable PCIe ASPM, USB Selective Suspend and Disk Idle; keep battery (DC) unchanged.
-foreach ($p in (
-    '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5',
-    '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226',
-    '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e'
-)) { powercfg.exe /setacvalueindex SCHEME_CURRENT @($p -split ' ') 0 }
+# AC only, so battery (DC) keeps its power saving.
+foreach ($setting in @(
+    '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5' # PCIe ASPM off
+    '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226' # USB selective suspend off
+    '0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e' # disk never idles
+)) {
+    powercfg.exe /setacvalueindex SCHEME_CURRENT @($setting -split ' ') 0
+}
 powercfg.exe /setactive SCHEME_CURRENT
 
-# MMCSS game priority and 32-64 GB pagefile (for parallel AI agents and Docker; applies after reboot).
+# Prioritize games in the multimedia scheduler (MMCSS).
 $mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
-foreach ($r in (
-    @($mm, 'SystemResponsiveness', 10, 'DWord'),
-    @($mm, 'NetworkThrottlingIndex', -1, 'DWord'),
-    @("$mm\Tasks\Games", 'Priority', 6, 'DWord'),
-    @("$mm\Tasks\Games", 'Scheduling Category', 'High', 'String'),
-    @('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', 'PagingFiles', [string[]]@("$env:SystemDrive\pagefile.sys 32768 65536"), 'MultiString')
-)) { [Registry]::SetValue($r[0], $r[1], $r[2], $r[3]) }
+[Registry]::SetValue($mm, 'SystemResponsiveness', 10, 'DWord')
+[Registry]::SetValue($mm, 'NetworkThrottlingIndex', -1, 'DWord')
+[Registry]::SetValue("$mm\Tasks\Games", 'Priority', 6, 'DWord')
+[Registry]::SetValue("$mm\Tasks\Games", 'Scheduling Category', 'High', 'String')
+
+# 32-64 GB pagefile for parallel AI agents and Docker; applies after reboot.
+$memory = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
+[Registry]::SetValue($memory, 'PagingFiles', [string[]]@("$env:SystemDrive\pagefile.sys 32768 65536"), 'MultiString')
 
 # CIM avoids Policies keys (which trigger a managed-organization banner on Windows 11 Home).
 if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -ErrorAction Ignore) {
