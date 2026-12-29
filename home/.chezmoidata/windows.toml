@@ -28,6 +28,9 @@ ntfs_last_access = false
 realtek_power_saving = false
 # MapsBroker and RetailDemo background services; false disables them when present.
 unused_services = false
+# System-drive pagefile size in MB (initial and maximum, applied after reboot); set both to 0 for Windows automatic management.
+pagefile_initial_mb = 32768
+pagefile_max_mb = 65536
 # Built-in Store apps removed during elevated setup; empty keeps all.
 remove_bloat_apps = [
   "Clipchamp.Clipchamp",

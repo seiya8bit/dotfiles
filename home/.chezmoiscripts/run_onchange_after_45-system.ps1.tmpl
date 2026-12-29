@@ -56,6 +56,13 @@ if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassNa
 
 Invoke-Quiet fsutil.exe @('behavior', 'set', 'disablelastaccess', '{{ ternary "2" "1" .windows.ntfs_last_access }}')
 
+{{- if gt (int .windows.pagefile_initial_mb) 0 }}
+$pagefile = [string[]]@("$env:SystemDrive\pagefile.sys {{ int .windows.pagefile_initial_mb }} {{ int .windows.pagefile_max_mb }}")
+{{- else }}
+$pagefile = [string[]]@('?:\pagefile.sys')
+{{- end }}
+[Registry]::SetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', 'PagingFiles', $pagefile, 'MultiString')
+
 $realtekValue = '{{ ternary "1" "0" .windows.realtek_power_saving }}'
 foreach ($nic in @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.HardwareInterface -and $_.InterfaceDescription -like '*Realtek*' })) {
     $changed = $false
