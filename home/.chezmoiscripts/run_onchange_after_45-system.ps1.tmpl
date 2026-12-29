@@ -1,0 +1,110 @@
+{{ if eq .chezmoi.destDir .chezmoi.homeDir -}}
+using namespace Microsoft.Win32
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator
+)
+if (!$isAdmin) {
+    $log = [IO.Path]::GetTempFileName()
+    try {
+        $pwsh = (Get-Command pwsh -CommandType Application -TotalCount 1).Source
+        $script = $PSCommandPath.Replace("'", "''")
+        $out = $log.Replace("'", "''")
+        $command = "`$ErrorActionPreference = 'Stop'; try { & '$script' *>&1 | Out-File -LiteralPath '$out' -Encoding utf8NoBOM } catch { `$_ | Out-String | Add-Content -LiteralPath '$out' -Encoding utf8NoBOM; exit 1 }"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+        $process = Start-Process -FilePath $pwsh -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded -Verb RunAs -Wait -PassThru
+        $text = [IO.File]::ReadAllText($log).Trim()
+        if ($text) { Write-Output $text }
+        if ($process.ExitCode -ne 0) {
+            throw "System settings script failed (exit $($process.ExitCode))."
+        }
+        return
+    } finally {
+        Remove-Item -LiteralPath $log -ErrorAction Ignore
+    }
+}
+
+function Invoke-Quiet {
+    param([string]$FilePath, [string[]]$Arguments)
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = (& $FilePath @Arguments 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0) {
+        throw "$FilePath $($Arguments -join ' ') failed (exit $LASTEXITCODE): $output"
+    }
+}
+
+# AC only so laptops keep battery power saving and desktops keep the active Balanced plan.
+powercfg.exe /setacvalueindex SCHEME_CURRENT 501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5 {{ ternary 0 1 .windows.ac_power_tuning }}
+powercfg.exe /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 {{ ternary 0 1 .windows.ac_power_tuning }}
+powercfg.exe /setacvalueindex SCHEME_CURRENT 0012ee47-9041-4b5d-9b77-535fba8b1442 6738e2c4-e8a5-4a42-b16a-e040e769756e {{ ternary 0 1200 .windows.ac_power_tuning }}
+powercfg.exe /setactive SCHEME_CURRENT
+
+$mm = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
+[Registry]::SetValue($mm, 'SystemResponsiveness', {{ ternary 10 20 .windows.game_scheduling }}, 'DWord')
+[Registry]::SetValue($mm, 'NetworkThrottlingIndex', {{ ternary -1 10 .windows.game_scheduling }}, 'DWord')
+[Registry]::SetValue("$mm\Tasks\Games", 'Priority', {{ ternary 6 2 .windows.game_scheduling }}, 'DWord')
+[Registry]::SetValue("$mm\Tasks\Games", 'Scheduling Category', '{{ ternary "High" "Medium" .windows.game_scheduling }}', 'String')
+
+if (Get-CimClass -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -ErrorAction Ignore) {
+    $doResult = Invoke-CimMethod -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig -MethodName SetDownloadMode -Arguments @{ downloadMode = [byte]{{ ternary 1 0 .windows.delivery_optimization_p2p }} }
+    if ($doResult -and $doResult.ReturnValue) {
+        throw "Delivery Optimization SetDownloadMode failed (exit $($doResult.ReturnValue))."
+    }
+}
+
+Invoke-Quiet fsutil.exe @('behavior', 'set', 'disablelastaccess', '{{ ternary "2" "1" .windows.ntfs_last_access }}')
+
+$realtekValue = '{{ ternary "1" "0" .windows.realtek_power_saving }}'
+foreach ($nic in @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.HardwareInterface -and $_.InterfaceDescription -like '*Realtek*' })) {
+    $changed = $false
+    foreach ($keyword in 'EnableGreenEthernet', 'PowerSavingMode', 'GigaLite') {
+        $prop = Get-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword $keyword -ErrorAction Ignore
+        if (!$prop) { continue }
+        $current = @($prop.RegistryValue | ForEach-Object { "$_" })
+        if ($current.Count -eq 1 -and $current[0] -ceq $realtekValue) { continue }
+        Set-NetAdapterAdvancedProperty -InputObject $prop -RegistryValue $realtekValue -NoRestart
+        $changed = $true
+    }
+    if ($changed) {
+        Restart-NetAdapter -InputObject $nic
+    }
+}
+
+foreach ($service in @(
+    @{ Name = 'MapsBroker'; Default = 'delayed-auto' }
+    @{ Name = 'RetailDemo'; Default = 'demand' }
+)) {
+    $current = Get-Service -Name $service.Name -ErrorAction Ignore
+    if (!$current) { continue }
+    $mode = {{ if .windows.unused_services }}$service.Default{{ else }}'disabled'{{ end }}
+    Invoke-Quiet sc.exe @('config', $service.Name, 'start=', $mode)
+{{- if not .windows.unused_services }}
+    if ($current.Status -eq 'Running') {
+        Stop-Service -Name $service.Name -Force
+    }
+{{- end }}
+}
+{{- if .windows.remove_bloat_apps }}
+
+$targets = @(
+{{- range .windows.remove_bloat_apps }}
+    '{{ . | replace "'" "''" }}'
+{{- end }}
+)
+# Deprovision first, then query installed packages fresh so removing one cannot stale the other list.
+$provisioned = @(Get-AppxProvisionedPackage -Online)
+foreach ($name in $targets) {
+    foreach ($prov in @($provisioned | Where-Object DisplayName -eq $name)) {
+        $null = Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName
+    }
+}
+$installed = @(Get-AppxPackage -AllUsers)
+foreach ($name in $targets) {
+    foreach ($pkg in @($installed | Where-Object Name -eq $name)) {
+        Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers
+    }
+}
+{{- end }}
+{{ end -}}

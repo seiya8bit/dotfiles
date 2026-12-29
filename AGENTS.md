@@ -14,7 +14,7 @@ Agents lead development and decisions here: decide from evidence, report each de
 - Every process gets the same PATH and unmodified commands. Conveniences go in `human`.
 - Install only through package managers, one per tool: WinGet; mise for runtimes, tools projects pin, and CLIs without a WinGet package; rustup for Rust toolchains; Vite+, through its [official installer](docs/decisions.md#design), for Node.js and package managers.
 - Tool files set global defaults and track latest; pin only for a reason in [Decisions](docs/decisions.md#pinned-versions). Projects pin their own versions.
-- Never uninstall or reboot automatically. Change Windows settings only as the user asked, in the [settings script](home/.chezmoiscripts/run_onchange_after_40-settings.ps1.tmpl).
+- Never uninstall managed tools or reboot automatically. Change Windows settings and remove built-in apps only as the user asked, in the [user settings](home/.chezmoiscripts/run_onchange_after_40-settings.ps1.tmpl) and [system settings](home/.chezmoiscripts/run_onchange_after_45-system.ps1.tmpl) scripts.
 - Keep credentials and personal agent settings out of this repository, except the created-once `~/.claude/settings.json`.
 
 ## Rules

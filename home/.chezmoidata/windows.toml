@@ -6,3 +6,39 @@ display_off_minutes = 60
 dark_mode = true
 # Ctrl+Space toggles the Japanese IME; false leaves it as is.
 ctrl_space_ime = true
+# Background Game DVR capture; false stops Win+Alt+R recording.
+game_dvr = false
+# Sticky, Filter and Toggle Keys shortcut prompts; false clears only the hotkey flags (takes effect after sign-out).
+accessibility_hotkeys = false
+# Taskbar Copilot button and Search Highlights; false hides them while keeping the Start menu and app search.
+copilot_and_search_highlights = false
+# Start menu, lock-screen, Explorer and post-update suggestions and ads; false turns them off.
+suggestions_and_ads = false
+
+# Elevated system settings (applied by 45-system through UAC only when changed).
+# Disable PCIe ASPM, USB Selective Suspend and Disk Idle on AC of the active scheme; false restores defaults and battery (DC) stays unchanged.
+ac_power_tuning = true
+# Prioritize games in MMCSS (SystemResponsiveness, NetworkThrottlingIndex, Games Priority and Scheduling Category); false restores defaults.
+game_scheduling = true
+# Peer-to-peer Windows Update sharing; false downloads only from Microsoft.
+delivery_optimization_p2p = false
+# NTFS last-access timestamp updates on file reads; false disables them.
+ntfs_last_access = false
+# Power-saving features (Green Ethernet, Power Saving Mode, GigaLite) on up physical Realtek NICs; skipped when absent.
+realtek_power_saving = false
+# MapsBroker and RetailDemo background services; false disables them when present.
+unused_services = false
+# Built-in Store apps removed during elevated setup; empty keeps all.
+remove_bloat_apps = [
+  "Clipchamp.Clipchamp",
+  "Microsoft.BingNews",
+  "Microsoft.BingWeather",
+  "Microsoft.Copilot",
+  "Microsoft.MicrosoftOfficeHub",
+  "Microsoft.MicrosoftSolitaireCollection",
+  "Microsoft.PowerAutomateDesktop",
+  "Microsoft.Todos",
+  "Microsoft.Windows.DevHome",
+  "MicrosoftCorporationII.QuickAssist",
+  "MSTeams",
+]
