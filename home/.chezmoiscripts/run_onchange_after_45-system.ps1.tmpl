@@ -95,7 +95,7 @@ $targets = @(
 )
 # Deprovision first, then query installed packages fresh so removing one cannot stale the other list.
 # DISM cmdlets fail with "Class not registered" in the MSIX build of PowerShell 7. Their proxies ignore this script's error preference.
-Import-Module Dism -UseWindowsPowerShell
+Import-Module Dism -UseWindowsPowerShell -WarningAction Ignore
 $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
 foreach ($name in $targets) {
     foreach ($prov in @($provisioned | Where-Object DisplayName -eq $name)) {

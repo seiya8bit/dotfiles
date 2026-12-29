@@ -40,5 +40,6 @@ remove_bloat_apps = [
   "Microsoft.Todos",
   "Microsoft.Windows.DevHome",
   "MicrosoftCorporationII.QuickAssist",
+  "MicrosoftWindows.Client.WebExperience",
   "MSTeams",
 ]
