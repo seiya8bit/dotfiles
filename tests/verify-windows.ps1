@@ -69,7 +69,7 @@ try {
         Assert ($file.Name -cmatch '^[a-z0-9]+(-[a-z0-9]+)*\.toml$' -and "$headers" -ceq $table) "$($file.Name) must have a lowercase name and only [$table]."
     }
     foreach ($setting in $config.windows.GetEnumerator()) {
-        $valid = if ($setting.Key -like '*_minutes') {
+        $valid = if ($setting.Key -like '*_minutes' -or $setting.Key -like '*_mb') {
             $setting.Value -is [long] -and $setting.Value -ge 0
         } elseif ($setting.Key -ceq 'remove_bloat_apps') {
             $setting.Value -is [object[]] -and @($setting.Value | Where-Object { $_ -isnot [string] -or $_ -cnotmatch '^[A-Za-z0-9._-]+$' }).Count -eq 0
@@ -78,6 +78,9 @@ try {
         }
         Assert $valid "windows.toml has a malformed $($setting.Key)."
     }
+    $pfInit = $config.windows.pagefile_initial_mb
+    $pfMax = $config.windows.pagefile_max_mb
+    Assert (($pfInit -eq 0 -and $pfMax -eq 0) -or ($pfInit -gt 0 -and $pfMax -ge $pfInit)) 'windows.toml has an invalid pagefile size range.'
     # README's table lists the settings tool files may use.
     $settingNames = [regex]::Matches([IO.File]::ReadAllText("$repository/README.md"), '(?m)^\| `([a-z_]+)` \|').ForEach{ $_.Groups[1].Value }
     $scripts = Get-Content -Raw "$repository/home/.chezmoiscripts/*"
@@ -202,6 +205,8 @@ $env:APPDATA = $env:MOCK_APPDATA
             ntfs_last_access = $true
             realtek_power_saving = $true
             unused_services = $true
+            pagefile_initial_mb = 0
+            pagefile_max_mb = 0
             remove_bloat_apps = @()
         }
         tools = @{ powertoys = @{ startup = 'off' } }
@@ -324,6 +329,15 @@ $env:APPDATA = $env:MOCK_APPDATA
         }
         $fs = (fsutil.exe behavior query disablelastaccess) -join "`n"
         Assert ($fs -match "DisableLastAccess\s*=\s*$($windows.ntfs_last_access ? 2 : 1)\b") "DisableLastAccess was not set: $fs"
+        $expectedPaging = $windows.pagefile_initial_mb -gt 0 ? "$env:SystemDrive\pagefile.sys $($windows.pagefile_initial_mb) $($windows.pagefile_max_mb)" : '?:\pagefile.sys'
+        $actualPaging = @([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', 'PagingFiles', $null))
+        Assert ($actualPaging.Count -eq 1 -and $actualPaging[0] -ceq $expectedPaging) "PagingFiles was not set: $($actualPaging -join ' | ')"
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+        Assert ($cs.AutomaticManagedPagefile -eq ($windows.pagefile_initial_mb -eq 0)) "AutomaticManagedPagefile is $($cs.AutomaticManagedPagefile)."
+        if ($windows.pagefile_initial_mb -gt 0) {
+            $pf = Get-CimInstance -ClassName Win32_PageFileSetting | Where-Object Name -ieq "$env:SystemDrive\pagefile.sys"
+            Assert ($pf -and $pf.InitialSize -eq $windows.pagefile_initial_mb -and $pf.MaximumSize -eq $windows.pagefile_max_mb) 'Win32_PageFileSetting does not match windows.toml.'
+        }
         foreach ($svc in @{ MapsBroker = 2; RetailDemo = 3 }.GetEnumerator()) {
             if (Get-Service -Name $svc.Key -ErrorAction Ignore) {
                 $expectedStart = $windows.unused_services ? $svc.Value : 4
