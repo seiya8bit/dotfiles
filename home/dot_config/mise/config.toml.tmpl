@@ -1,4 +1,0 @@
-[tools]
-{{- range $name, $tool := .tools }}{{ with index $tool "mise" }}
-{{ index $tool "backend" | default $name | quote }} = {{ . | quote }}
-{{- end }}{{ end }}

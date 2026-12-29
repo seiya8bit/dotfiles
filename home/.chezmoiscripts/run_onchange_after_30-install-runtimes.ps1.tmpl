@@ -1,0 +1,21 @@
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
+# mise config: {{ include "dot_config/mise/config.toml" | sha256sum }}
+$env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + $env:PATH
+mise install
+
+# mise adds no Start menu entries, and its shims open a console window.
+$target = "$env:LOCALAPPDATA\mise\installs\github-ibisjp-ibis-office\latest\ibisOffice\ibisOffice.exe"
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ibisOffice.lnk")
+$shortcut.TargetPath = $target
+$shortcut.Save()
+
+# Vite+ official installer (npm package breaks Cloudflare Worker builds).
+$env:VP_SELF_SETUP_NO_MODIFY_PATH = '1'
+if (!(Test-Path -LiteralPath "$env:LOCALAPPDATA\vite-plus\bin\vp.exe")) {
+    $env:VP_NODE_MANAGER = 'yes'
+    $env:VP_PM_MANAGER = 'yes'
+    pwsh -NoProfile -Command 'irm https://vite.plus/ps1 | iex'
+}
+vp env on

@@ -1,23 +1,16 @@
 {{ if eq .chezmoi.destDir .chezmoi.homeDir -}}
 $ErrorActionPreference = 'Stop'
 
-$ours = @(
-{{- if hasKey .tools "vp" }}
-    # Before mise, whose leftover node and pnpm shims fail without a version.
-    '%LOCALAPPDATA%\vite-plus\bin'
-{{- end }}
-    '%LOCALAPPDATA%\mise\shims'
-)
+# Vite+ precedes mise so leftover node/pnpm shims do not shadow it.
+$ours = '%LOCALAPPDATA%\vite-plus\bin', '%LOCALAPPDATA%\mise\shims'
 $expanded = $ours | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
 
-# Read PATH unexpanded to keep the user's %VARIABLE% references, but drop expanded copies of ours.
+# Read PATH unexpanded to keep %VARIABLE% references, dropping expanded copies of ours.
 $entries = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';' |
     Where-Object { $_ -and [Environment]::ExpandEnvironmentVariables($_) -notin $expanded }
 [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Environment', 'Path', ($ours + @($entries)) -join ';', 'ExpandString')
-{{- if hasKey .tools "vp" }}
 # Undocumented: keeps `vp upgrade` from rewriting PATH.
 [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Environment', 'VP_SELF_SETUP_NO_MODIFY_PATH', '1')
-{{- end }}
-# Clearing an unused variable makes .NET tell running programs, such as Explorer, to reload the environment.
+# Clearing an unused variable broadcasts WM_SETTINGCHANGE to Explorer and running apps.
 [Environment]::SetEnvironmentVariable('DOTFILES_RELOAD', [NullString]::Value, 'User')
 {{ end -}}
