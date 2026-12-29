@@ -37,10 +37,8 @@ foreach ($entry in @(
 }
 
 $explorer = "$microsoft\Windows\CurrentVersion\Explorer\Advanced"
-foreach ($name in 'TaskbarDa', 'ShowCopilotButton') {
-    [Registry]::SetValue($explorer, $name, {{ ternary 1 0 .windows.widgets_and_copilot }}, 'DWord')
-}
-[Registry]::SetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', {{ ternary 1 0 .windows.widgets_and_copilot }}, 'DWord')
+[Registry]::SetValue($explorer, 'ShowCopilotButton', {{ ternary 1 0 .windows.copilot_and_search_highlights }}, 'DWord')
+[Registry]::SetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', {{ ternary 1 0 .windows.copilot_and_search_highlights }}, 'DWord')
 
 foreach ($name in 'Start_IrisRecommendations', 'ShowSyncProviderNotifications') {
     [Registry]::SetValue($explorer, $name, {{ ternary 1 0 .windows.suggestions_and_ads }}, 'DWord')

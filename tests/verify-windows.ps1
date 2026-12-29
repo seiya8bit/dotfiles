@@ -194,7 +194,7 @@ $env:APPDATA = $env:MOCK_APPDATA
             ctrl_space_ime = $false
             game_dvr = $true
             accessibility_hotkeys = $true
-            widgets_and_copilot = $true
+            copilot_and_search_highlights = $true
             suggestions_and_ads = $true
             ac_power_tuning = $false
             game_scheduling = $false
@@ -281,10 +281,8 @@ $env:APPDATA = $env:MOCK_APPDATA
             Assert ([Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\Control Panel\Accessibility\$($entry.Key)", 'Flags', $null) -ceq $entry.Value) "$($entry.Key) Flags was not set."
         }
         $explorer = "$microsoft\Windows\CurrentVersion\Explorer\Advanced"
-        foreach ($name in 'TaskbarDa', 'ShowCopilotButton') {
-            Assert ([Microsoft.Win32.Registry]::GetValue($explorer, $name, $null) -eq [int]$windows.widgets_and_copilot) "$name was not set."
-        }
-        Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', $null) -eq [int]$windows.widgets_and_copilot) 'IsDynamicSearchBoxEnabled was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue($explorer, 'ShowCopilotButton', $null) -eq [int]$windows.copilot_and_search_highlights) 'ShowCopilotButton was not set.'
+        Assert ([Microsoft.Win32.Registry]::GetValue("$microsoft\Windows\CurrentVersion\SearchSettings", 'IsDynamicSearchBoxEnabled', $null) -eq [int]$windows.copilot_and_search_highlights) 'IsDynamicSearchBoxEnabled was not set.'
         foreach ($name in 'Start_IrisRecommendations', 'ShowSyncProviderNotifications') {
             Assert ([Microsoft.Win32.Registry]::GetValue($explorer, $name, $null) -eq [int]$windows.suggestions_and_ads) "$name was not set."
         }

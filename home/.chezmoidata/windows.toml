@@ -10,8 +10,8 @@ ctrl_space_ime = true
 game_dvr = false
 # Sticky, Filter and Toggle Keys shortcut prompts; false clears only the hotkey flags (takes effect after sign-out).
 accessibility_hotkeys = false
-# Taskbar Widgets, Copilot button and Search Highlights; false hides them while keeping the Start menu and app search.
-widgets_and_copilot = false
+# Taskbar Copilot button and Search Highlights; false hides them while keeping the Start menu and app search.
+copilot_and_search_highlights = false
 # Start menu, lock-screen, Explorer and post-update suggestions and ads; false turns them off.
 suggestions_and_ads = false
 
