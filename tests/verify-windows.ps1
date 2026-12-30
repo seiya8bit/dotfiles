@@ -190,7 +190,7 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     )) {
         Assert ([Registry]::GetValue($expected[0], $expected[1], $null) -eq $expected[2]) "$($expected[0])\$($expected[1]) is wrong."
     }
-    $startup = @{ 'electron.app.Bitwarden' = 2; 'electron.app.Notion' = 3; Discord = 3; EpicGamesLauncher = 3; Gemini = 3; Steam = 3 }
+    $startup = @{ 'electron.app.Bitwarden' = 2; Discord = 3; EpicGamesLauncher = 3; Gemini = 3; Steam = 3 }
     foreach ($entry in $startup.GetEnumerator()) {
         $approved = [Registry]::GetValue("$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run", $entry.Key, $null)
         Assert ("$approved" -eq "$($entry.Value)$(' 0' * 11)") "Startup of $($entry.Key) is wrong."

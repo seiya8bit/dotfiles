@@ -21,8 +21,6 @@ $packages = @(
     'Libretro.RetroArch'
     'Microsoft.PowerShell'
     'Microsoft.PowerToys'
-    'Microsoft.VisualStudioCode'
-    'Notion.Notion'
     'Rufus.Rufus'
     'Rustlang.Rustup'
     'SlackTechnologies.Slack'
