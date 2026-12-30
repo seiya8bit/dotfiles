@@ -60,7 +60,6 @@ if (!$user32::SystemParametersInfo(0x1025, 0, 0, 3)) { throw 'Window shadows wer
 $approved = "$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 $startup = @{
     'electron.app.Bitwarden' = 2 # its SSH agent runs only while it does
-    'electron.app.Notion' = 3
     Discord = 3
     EpicGamesLauncher = 3
     Gemini = 3
