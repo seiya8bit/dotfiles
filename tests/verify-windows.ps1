@@ -135,7 +135,10 @@ $env:LOCALAPPDATA = $env:MOCK_LOCALAPPDATA; $env:APPDATA = $env:MOCK_APPDATA
     [Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys', 'Flags', '511', 'String')
     [Registry]::SetValue('HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Response', 'Flags', '126', 'String')
     Remove-ItemProperty -LiteralPath 'HKCU:\Control Panel\Accessibility\ToggleKeys' -Name 'Flags' -ErrorAction Ignore
+    $user32 = Add-Type -PassThru -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);'
+    Assert ($user32::SystemParametersInfo(0x1025, 0, 1, 3)) 'Window shadows could not be turned on.'
     foreach ($run in 1, 2) { Assert-Run { pwsh -NoProfile -File $settingsScript } }
+    Assert (([Registry]::GetValue('HKEY_CURRENT_USER\Control Panel\Desktop', 'UserPreferencesMask', $null)[2] -band 4) -eq 0) 'Window shadows are still on.'
 
     function Get-PowerSetting([string]$Setting) { (powercfg.exe /query SCHEME_CURRENT @($Setting -split ' ')) -join "`n" }
     $acSettings = @(

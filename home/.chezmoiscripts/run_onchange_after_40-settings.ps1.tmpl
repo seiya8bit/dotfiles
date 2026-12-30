@@ -50,6 +50,12 @@ foreach ($entry in @{ StickyKeys = 510; 'Keyboard Response' = 126; ToggleKeys = 
     [Registry]::SetValue($path, 'Flags', "$($flags -band -bnot 4)", 'String')
 }
 
+# No shadows under windows: with some dark screens they make the upper monitor flicker.
+# 0x1025 is SPI_SETDROPSHADOW; 3 saves the change and applies it without a sign-out.
+$user32 = Add-Type -PassThru -Name User32 -MemberDefinition '[DllImport("user32.dll")]
+    public static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);'
+if (!$user32::SystemParametersInfo(0x1025, 0, 0, 3)) { throw 'Window shadows were not turned off.' }
+
 # StartupApproved\Run: 2 runs at sign-in, 3 skips it.
 $approved = "$ms\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 $startup = @{
